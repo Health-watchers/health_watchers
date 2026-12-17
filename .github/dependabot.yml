@@ -302,3 +302,36 @@ updates:
       - dependency-name: 'step-security/*'
       - dependency-name: 'ossf/scorecard-action'
       - dependency-name: 'aquasecurity/*'
+
+  # Docker images referenced in Dockerfiles and Kubernetes manifests
+  # (pinned by tag + digest; Dependabot bumps both together).
+  - package-ecosystem: 'docker'
+    directories:
+      - '/apps/api'
+      - '/apps/web'
+      - '/apps/stellar-service'
+      - '/docker/base'
+      - '/k8s'
+      - '/k8s/**/*'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '09:00'
+    open-pull-requests-limit: 5
+    labels:
+      - 'docker'
+      - 'dependencies'
+      - 'automated'
+
+  # Docker images referenced in docker-compose files
+  - package-ecosystem: 'docker-compose'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '09:00'
+    open-pull-requests-limit: 5
+    labels:
+      - 'docker'
+      - 'dependencies'
+      - 'automated'

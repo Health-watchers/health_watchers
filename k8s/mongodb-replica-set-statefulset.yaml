@@ -164,7 +164,7 @@ spec:
             - name: keyfile
               mountPath: /etc/mongodb
         - name: mongodb-exporter
-          image: percona/mongodb_exporter:latest
+          image: percona/mongodb_exporter:0.40.0@sha256:d66daa6aff0513860d1577cee3b55ab82fde43394f8319d7b4674411b9153cce
           ports:
             - containerPort: 9216
               name: metrics
