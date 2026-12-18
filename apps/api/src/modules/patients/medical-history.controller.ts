@@ -96,8 +96,13 @@ router.post(
       });
 
       return res.status(201).json({ status: 'success', data: medicalHistory });
-    } catch (err: any) {
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'CastError') {
+        return res.status(400).json({ error: 'ValidationError', message: 'Invalid patient ID' });
+      }
+      return res
+        .status(500)
+        .json({ error: 'InternalError', message: 'Unable to process medical history request' });
     }
   }
 );
@@ -124,8 +129,13 @@ router.get(
       }
 
       return res.json({ status: 'success', data: medicalHistory });
-    } catch (err: any) {
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'CastError') {
+        return res.status(400).json({ error: 'ValidationError', message: 'Invalid patient ID' });
+      }
+      return res
+        .status(500)
+        .json({ error: 'InternalError', message: 'Unable to process medical history request' });
     }
   }
 );
@@ -176,8 +186,13 @@ router.put(
       }).lean();
 
       return res.json({ status: 'success', data: updated });
-    } catch (err: any) {
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'CastError') {
+        return res.status(400).json({ error: 'ValidationError', message: 'Invalid patient ID' });
+      }
+      return res
+        .status(500)
+        .json({ error: 'InternalError', message: 'Unable to process medical history request' });
     }
   }
 );
@@ -204,8 +219,13 @@ router.delete(
       }
 
       return res.json({ status: 'success', message: 'Medical history deleted' });
-    } catch (err: any) {
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'CastError') {
+        return res.status(400).json({ error: 'ValidationError', message: 'Invalid patient ID' });
+      }
+      return res
+        .status(500)
+        .json({ error: 'InternalError', message: 'Unable to process medical history request' });
     }
   }
 );

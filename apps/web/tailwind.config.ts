@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import plugin from 'tailwindcss/plugin';
 
 const config: Config = {
   // Issue #1679: broadened content globs so Tailwind's built-in PurgeCSS
@@ -57,6 +58,15 @@ const config: Config = {
         '100': '25rem',
         '112': '28rem',
         '128': '32rem',
+        'safe-bottom': 'env(safe-area-inset-bottom)',
+        'safe-top': 'env(safe-area-inset-top)',
+      },
+      // Minimum touch target sizes for WCAG 2.5.5 accessibility
+      minWidth: {
+        touch: '44px',
+      },
+      minHeight: {
+        touch: '44px',
       },
       colors: {
         // Issue #1611: semantic tokens driven by CSS variables so components
@@ -188,7 +198,24 @@ const config: Config = {
   // Issue #1611: class-based dark mode toggled by ThemeToggle/ThemeSync and
   // persisted in localStorage.
   darkMode: 'class',
-  plugins: [require('@tailwindcss/forms'), require('@tailwindcss/typography')],
+  plugins: [
+    require('@tailwindcss/forms'),
+    require('@tailwindcss/typography'),
+    plugin(({ addUtilities }) => {
+      addUtilities({
+        '.touch-target': {
+          minWidth: '44px',
+          minHeight: '44px',
+        },
+        '.safe-area-bottom': {
+          paddingBottom: 'env(safe-area-inset-bottom)',
+        },
+        '.safe-area-top': {
+          paddingTop: 'env(safe-area-inset-top)',
+        },
+      });
+    }),
+  ],
 };
 
 export default config;
