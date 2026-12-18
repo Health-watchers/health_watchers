@@ -36,11 +36,23 @@ export async function sendFollowUpReminders(now: Date = new Date()): Promise<voi
     followUpRequired: true,
     followUpCompleted: false,
     followUpDate: { $gte: tomorrowStart, $lt: tomorrowEnd },
+    $or: [{ followUpReminderSentAt: { $exists: false } }, { followUpReminderSentAt: null }],
   }).lean();
 
   for (const encounter of encounters) {
     const encounterId = (encounter as any)._id;
     try {
+      // Atomically claim reminder delivery so overlapping job runs cannot send duplicates.
+      const claimed = await EncounterModel.findOneAndUpdate(
+        {
+          _id: encounterId,
+          $or: [{ followUpReminderSentAt: { $exists: false } }, { followUpReminderSentAt: null }],
+        },
+        { $set: { followUpReminderSentAt: new Date() } },
+        { new: true }
+      ).lean();
+      if (!claimed) continue;
+
       const metadata = {
         encounterId: encounterId.toString(),
         patientId: encounter.patientId.toString(),
@@ -81,6 +93,10 @@ export async function sendFollowUpReminders(now: Date = new Date()): Promise<voi
         }
       }
     } catch (err) {
+      await EncounterModel.updateOne(
+        { _id: encounterId },
+        { $unset: { followUpReminderSentAt: 1 } }
+      ).catch(() => undefined);
       logger.error(
         { err, encounterId },
         'Failed to send follow-up reminder'
