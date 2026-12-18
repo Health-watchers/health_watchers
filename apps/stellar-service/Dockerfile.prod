@@ -7,13 +7,17 @@ WORKDIR /app
 # Copy package files (layer cache friendly)
 COPY package*.json ./
 COPY apps/stellar-service/package*.json ./apps/stellar-service/
+COPY packages/anonymize/package*.json ./packages/anonymize/
+COPY packages/config/package*.json ./packages/config/
+COPY packages/types/package*.json ./packages/types/
 COPY tsconfig.base.json ./
 COPY turbo.json ./
 
 # Install dependencies with frozen lockfile for reproducibility
 RUN npm ci --production=false
 
-# Copy source code
+# Copy shared workspace packages and service source code
+COPY packages ./packages
 COPY apps/stellar-service/src ./apps/stellar-service/src
 COPY apps/stellar-service/tsconfig*.json ./apps/stellar-service/
 
@@ -35,6 +39,7 @@ RUN chown -R appuser:appgroup /app
 
 # Copy built application and production dependencies from builder
 COPY --from=builder --chown=appuser:appgroup /app/node_modules ./node_modules
+COPY --from=builder --chown=appuser:appgroup /app/packages ./packages
 COPY --from=builder --chown=appuser:appgroup /app/apps/stellar-service/dist ./apps/stellar-service/dist
 COPY --from=builder --chown=appuser:appgroup /app/package*.json ./
 COPY --from=builder --chown=appuser:appgroup /app/apps/stellar-service/package*.json ./apps/stellar-service/

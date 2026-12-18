@@ -7,6 +7,9 @@ WORKDIR /app
 # Copy package files only (layer cache friendly)
 COPY package*.json ./
 COPY apps/web/package*.json ./apps/web/
+COPY packages/anonymize/package*.json ./packages/anonymize/
+COPY packages/config/package*.json ./packages/config/
+COPY packages/types/package*.json ./packages/types/
 COPY tsconfig.base.json ./
 COPY turbo.json ./
 
@@ -20,10 +23,10 @@ WORKDIR /app
 
 # Copy installed dependencies from deps stage
 COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules 2>/dev/null || true
 
-# Copy source code
+# Copy shared workspace packages and source code
 COPY package*.json ./
+COPY packages ./packages
 COPY apps/web/package*.json ./apps/web/
 COPY apps/web/src ./apps/web/src
 COPY apps/web/public ./apps/web/public

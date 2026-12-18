@@ -307,7 +307,7 @@ jobs:
 
       - name: Check translations
         if: matrix.check == 'typecheck'
-        run: npx ts-node scripts/check-translations.ts
+        run: npm run i18n:check
 
       - name: Upload translation report
         if: matrix.check == 'typecheck' && always()
@@ -654,7 +654,7 @@ jobs:
           PORT: 3001
 
       - name: Seed test data
-        run: npm run seed --workspace=api
+        run: npm run seed
         env:
           MONGO_URI: mongodb://localhost:27017/health_watchers_e2e
           NODE_ENV: development
@@ -669,14 +669,14 @@ jobs:
         run: |
           npx wait-on http://localhost:3001/health http://localhost:3000 --timeout 60000
 
-      - name: Run Playwright tests
+      - name: Run Playwright tests (Chromium)
         run: npm run test:e2e --workspace=web
         env:
           PLAYWRIGHT_BASE_URL: http://localhost:3000
-          E2E_DOCTOR_EMAIL: ${{ secrets.E2E_DOCTOR_EMAIL }}
-          E2E_DOCTOR_PASSWORD: ${{ secrets.E2E_DOCTOR_PASSWORD }}
-          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
-          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          E2E_DOCTOR_EMAIL: ${{ secrets.E2E_DOCTOR_EMAIL || 'doctor@seed.dev' }}
+          E2E_DOCTOR_PASSWORD: ${{ secrets.E2E_DOCTOR_PASSWORD || 'Seed@1234!' }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL || 'clinicadmin@seed.dev' }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD || 'Seed@1234!' }}
 
       - name: Upload Playwright report
         if: always()
@@ -685,14 +685,16 @@ jobs:
           name: playwright-report
           path: apps/web/playwright-report/
           retention-days: 7
+          if-no-files-found: ignore
 
-      - name: Upload test videos on failure
+      - name: Upload Playwright traces and videos on failure
         if: failure()
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          name: playwright-videos
+          name: playwright-traces-and-videos
           path: apps/web/test-results/
           retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload payment-flow test videos on failure
         if: failure()
