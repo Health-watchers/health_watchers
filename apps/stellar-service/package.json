@@ -9,8 +9,9 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "node --experimental-vm-modules node_modules/.bin/jest --no-coverage",
-    "test:coverage": "node --experimental-vm-modules node_modules/.bin/jest --coverage"
+    "test": "node --experimental-vm-modules node_modules/.bin/jest --selectProjects unit --no-coverage",
+    "test:coverage": "node --experimental-vm-modules node_modules/.bin/jest --selectProjects unit --coverage",
+    "test:testnet": "node --experimental-vm-modules node_modules/.bin/jest --selectProjects testnet --runInBand --no-coverage"
   },
   "dependencies": {
     "@health-watchers/config": "*",

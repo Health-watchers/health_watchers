@@ -6,6 +6,9 @@ WORKDIR /app
 
 # Copy package files (layer cache friendly)
 COPY package*.json ./
+COPY packages/anonymize/package.json ./packages/anonymize/
+COPY packages/config/package.json ./packages/config/
+COPY packages/types/package.json ./packages/types/
 COPY apps/stellar-service/package*.json ./apps/stellar-service/
 COPY tsconfig.base.json ./
 COPY turbo.json ./
@@ -13,12 +16,13 @@ COPY turbo.json ./
 # Install dependencies with frozen lockfile for reproducibility
 RUN npm ci --production=false
 
-# Copy source code
+# Copy shared workspace packages and stellar-service source code
+COPY packages ./packages
 COPY apps/stellar-service/src ./apps/stellar-service/src
 COPY apps/stellar-service/tsconfig*.json ./apps/stellar-service/
 
-# Build the application
-RUN npm run build --workspace=stellar-service
+# Build workspace dependencies and the stellar-service application
+RUN npx turbo run build --filter=stellar-service...
 
 # Prune node_modules to only production dependencies
 RUN npm prune --production
@@ -33,8 +37,9 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 RUN chown -R appuser:appgroup /app
 
-# Copy built application and production dependencies from builder
+# Copy built application, workspace packages (for node_modules/@health-watchers/* symlinks), and production dependencies
 COPY --from=builder --chown=appuser:appgroup /app/node_modules ./node_modules
+COPY --from=builder --chown=appuser:appgroup /app/packages ./packages
 COPY --from=builder --chown=appuser:appgroup /app/apps/stellar-service/dist ./apps/stellar-service/dist
 COPY --from=builder --chown=appuser:appgroup /app/package*.json ./
 COPY --from=builder --chown=appuser:appgroup /app/apps/stellar-service/package*.json ./apps/stellar-service/
