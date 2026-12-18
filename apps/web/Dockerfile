@@ -6,14 +6,18 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 WORKDIR /app
 
-# Copy only package files first (not entire source)
+# Copy root, workspace package, and app manifests first (layer cache friendly)
 COPY package*.json ./
+COPY packages/anonymize/package.json ./packages/anonymize/
+COPY packages/config/package.json ./packages/config/
+COPY packages/types/package.json ./packages/types/
 COPY apps/web/package*.json ./apps/web/
 
 # Install dependencies
 RUN npm ci
 
-# Copy only the necessary source directories explicitly
+# Copy shared workspace packages and web source
+COPY packages ./packages
 COPY apps/web/src ./apps/web/src
 COPY apps/web/public ./apps/web/public
 COPY apps/web/next.config.* ./apps/web/
@@ -22,6 +26,7 @@ COPY apps/web/tailwind.config.* ./apps/web/
 COPY apps/web/postcss.config.* ./apps/web/
 COPY tsconfig.base.json ./
 COPY turbo.json ./
+RUN chown -R appuser:appgroup /app
 
 # Switch to non-root user
 USER appuser
