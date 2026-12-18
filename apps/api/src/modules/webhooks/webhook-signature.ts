@@ -41,8 +41,10 @@ export function buildSignatureHeaders(
   };
 }
 
+const HEX_64_RE = /^[0-9a-f]{64}$/;
+
 function safeEqualHex(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
+  if (a.length !== b.length || !HEX_64_RE.test(b)) return false;
   try {
     return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
   } catch {

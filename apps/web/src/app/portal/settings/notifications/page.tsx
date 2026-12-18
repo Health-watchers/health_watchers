@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { csrfHeader } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { Button, Toast, PageWrapper } from '@/components/ui';
 
@@ -41,7 +42,7 @@ export default function NotificationSettingsPage() {
   const fetchPreferences = async () => {
     try {
       const response = await fetch('/api/v1/settings/notifications', {
-        headers: { Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}` },
+        credentials: 'include',
       });
       if (response.ok) {
         const data = await response.json();
@@ -74,9 +75,10 @@ export default function NotificationSettingsPage() {
     try {
       const response = await fetch('/api/v1/settings/notifications', {
         method: 'PUT',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}`,
+          ...csrfHeader(),
         },
         body: JSON.stringify(preferences),
       });
