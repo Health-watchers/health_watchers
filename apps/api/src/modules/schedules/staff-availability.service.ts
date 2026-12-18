@@ -61,7 +61,7 @@ export async function createStaffSchedule(
 
 export function findStaffAvailability(query: StaffAvailabilityQuery, callerClinicId: string) {
   const filter: Record<string, unknown> = {
-    clinicId: query.clinicId ?? callerClinicId,
+    clinicId: callerClinicId,
     isAvailable: true,
     status: { $ne: 'cancelled' },
   };

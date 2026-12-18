@@ -10,6 +10,18 @@ import { sendMail } from '@api/lib/email.service';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginate, parsePagination } from '../../utils/paginate';
 import { textSearch } from '../../utils/text-search';
+import {
+  afterCursorFilter,
+  afterPatientSearchCursorFilter,
+  combineFilters,
+  decodeCursor,
+  decodePatientSearchCursor,
+  encodeCursor,
+  encodePatientSearchCursor,
+  InvalidCursorError,
+  LAST_NAME_ASC,
+  NEWEST_FIRST,
+} from './patient-cursor';
 import { emitToClinic, emitToUser } from '@api/realtime/socket';
 import { authenticate, requireRoles } from '@api/middlewares/auth.middleware';
 import { validateRequest } from '@api/middlewares/validate.middleware';
@@ -100,9 +112,30 @@ router.get(
   '/',
   validateRequest({ query: patientQuerySchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const rawCursor =
+      typeof req.query.cursor === 'string' && req.query.cursor.trim().length > 0
+        ? req.query.cursor.trim()
+        : undefined;
+    const hasExplicitOffset = req.query.page !== undefined || req.query.offset !== undefined;
+
+    if (rawCursor && hasExplicitOffset) {
+      return res.status(400).json({
+        error: 'ValidationError',
+        message: 'Cannot combine cursor with page or offset pagination parameters',
+      });
+    }
+
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
-    const filter: Record<string, any> = { isActive: true };
+    const activeParam = req.query.active;
+    const isActive =
+      typeof activeParam === 'boolean'
+        ? activeParam
+        : activeParam === undefined
+          ? true
+          : activeParam !== 'false';
+
+    const filter: Record<string, any> = { isActive };
     // Only SUPER_ADMIN may cross clinic boundaries; everyone else is scoped to their own clinic
     // regardless of what the query param says (cross-clinic PHI access — see PENTEST_FINDINGS FIND-004).
     filter.clinicId =
@@ -110,11 +143,24 @@ router.get(
         ? req.query.clinicId
         : req.user!.clinicId;
 
+    if (typeof req.query.sex === 'string' && req.query.sex) {
+      filter.sex = req.query.sex;
+    }
+    if (typeof req.query.riskLevel === 'string' && req.query.riskLevel) {
+      filter.riskLevel = req.query.riskLevel;
+    }
+
     // #1604 — Full-text search path: when `q` is present, use the text index and rank by score.
     const q = String(req.query.q ?? '')
       .trim()
       .slice(0, 100);
     if (q) {
+      if (rawCursor) {
+        return res.status(400).json({
+          error: 'BadRequest',
+          message: 'Cursor pagination is not supported with full-text search q',
+        });
+      }
       const result = await textSearch(PatientModel, q, filter, page, limit);
       return res.json({
         status: 'success',
@@ -124,13 +170,6 @@ router.get(
         })),
         meta: result.meta,
       });
-    }
-
-    // #1069 — Cache patient list by clinicId + page + limit (TTL: 60 s)
-    const cacheKey = `patients:list:${filter.clinicId}:page=${page}:limit=${limit}`;
-    const cached = await cache.get<{ data: unknown[]; pagination: unknown }>(cacheKey);
-    if (cached !== null) {
-      return res.json({ status: 'success', ...cached });
     }
 
     // #1069 — Selective field projection: only the fields needed for the list view
@@ -149,30 +188,120 @@ router.get(
       createdAt: 1,
     };
 
-    // #1069 — Force the compound index that covers clinicId + isActive for this list query
+    // Keyset cursor pagination path (never mixes offset skip with cursor filtering)
+    if (rawCursor) {
+      let position;
+      try {
+        position = decodeCursor(rawCursor);
+      } catch (err) {
+        if (err instanceof InvalidCursorError) {
+          return res.status(400).json({ error: 'InvalidCursor', message: err.message });
+        }
+        throw err;
+      }
+
+      const cursorQuery = combineFilters(filter, afterCursorFilter(position));
+      const docs = (await PatientModel.find(cursorQuery)
+        .select(listProjection)
+        .sort(NEWEST_FIRST)
+        .limit(limit + 1)
+        .hint('patients_clinicId_isActive_createdAt_id')
+        .lean()) as Array<Record<string, any>>;
+
+      const hasMore = docs.length > limit;
+      const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+      const last = pageDocs[pageDocs.length - 1];
+      const nextCursor =
+        hasMore && last && last._id && last.createdAt
+          ? encodeCursor({ createdAt: new Date(last.createdAt), id: String(last._id) })
+          : null;
+
+      return res.json({
+        status: 'success',
+        data: pageDocs.map(toPatientResponse),
+        pagination: {
+          limit,
+          count: pageDocs.length,
+          hasNext: hasMore,
+          hasMore,
+          nextCursor,
+        },
+      });
+    }
+
+    const isDefaultUnfilteredList =
+      !filter.sex && !filter.riskLevel && activeParam === undefined;
+
+    if (isDefaultUnfilteredList) {
+      // #1069 — Cache patient list by clinicId + page + limit (TTL: 60 s)
+      const cacheKey = `patients:list:${filter.clinicId}:page=${page}:limit=${limit}`;
+      const cached = await cache.get<{ data: unknown[]; pagination: unknown }>(cacheKey);
+      if (cached !== null) {
+        return res.json({ status: 'success', ...cached });
+      }
+
+      // #1069 — Force the compound index that covers clinicId + isActive for this list query
+      const result = await paginate(
+        PatientModel,
+        filter,
+        page,
+        limit,
+        { createdAt: -1 },
+        {
+          projection: listProjection,
+          hint: 'clinicId_1_isActive_1',
+        }
+      );
+
+      const rawPagination = ((result as any).meta ?? result.pagination ?? {}) as Record<
+        string,
+        any
+      >;
+      const hasNext = Boolean(rawPagination.hasNext ?? rawPagination.hasNextPage);
+      const lastDoc = result.data[result.data.length - 1] as
+        | { _id?: unknown; createdAt?: Date }
+        | undefined;
+      const nextCursor =
+        hasNext && lastDoc?._id && lastDoc?.createdAt
+          ? encodeCursor({ createdAt: new Date(lastDoc.createdAt), id: String(lastDoc._id) })
+          : rawPagination.nextCursor ?? null;
+
+      const payload = {
+        data: result.data.map(toPatientResponse),
+        pagination: { ...rawPagination, nextCursor },
+      };
+
+      // Cache the response payload (exclude status wrapper for reuse)
+      await cache.set(cacheKey, payload, 60);
+
+      return res.json({
+        status: 'success',
+        ...payload,
+      });
+    }
+
     const result = await paginate(
       PatientModel,
       filter,
       page,
       limit,
-      { createdAt: -1 },
-      {
-        projection: listProjection,
-        hint: 'clinicId_1_isActive_1',
-      }
+      { ...NEWEST_FIRST },
+      { projection: listProjection }
     );
-
-    const payload = {
-      data: result.data.map(toPatientResponse),
-      pagination: result.meta,
-    };
-
-    // Cache the response payload (exclude status wrapper for reuse)
-    await cache.set(cacheKey, payload, 60);
+    const rawPagination = ((result as any).meta ?? result.pagination ?? {}) as Record<string, any>;
+    const hasNext = Boolean(rawPagination.hasNext ?? rawPagination.hasNextPage);
+    const lastDoc = result.data[result.data.length - 1] as
+      | { _id?: unknown; createdAt?: Date }
+      | undefined;
+    const nextCursor =
+      hasNext && lastDoc?._id && lastDoc?.createdAt
+        ? encodeCursor({ createdAt: new Date(lastDoc.createdAt), id: String(lastDoc._id) })
+        : null;
 
     return res.json({
       status: 'success',
-      ...payload,
+      data: result.data.map(toPatientResponse),
+      pagination: { ...rawPagination, nextCursor },
     });
   })
 );
@@ -182,6 +311,19 @@ router.get(
   '/search',
   validateRequest({ query: patientSearchQuerySchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const rawCursor =
+      typeof req.query.cursor === 'string' && req.query.cursor.trim().length > 0
+        ? req.query.cursor.trim()
+        : undefined;
+    const hasExplicitOffset = req.query.page !== undefined || req.query.offset !== undefined;
+
+    if (rawCursor && hasExplicitOffset) {
+      return res.status(400).json({
+        error: 'ValidationError',
+        message: 'Cannot combine cursor with page or offset pagination parameters',
+      });
+    }
+
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
 
@@ -194,10 +336,16 @@ router.get(
 
     // Active filter — default true
     const activeParam = req.query.active;
-    filter.isActive = activeParam === undefined ? true : activeParam !== 'false';
+    filter.isActive =
+      typeof activeParam === 'boolean'
+        ? activeParam
+        : activeParam === undefined
+          ? true
+          : activeParam !== 'false';
 
-    // Sex filter
+    // Sex and riskLevel filters
     if (req.query.sex) filter.sex = req.query.sex;
+    if (req.query.riskLevel) filter.riskLevel = req.query.riskLevel;
 
     // Age range → date-of-birth range
     const now = new Date();
@@ -224,25 +372,85 @@ router.get(
         filter.createdAt.$lte = new Date(req.query.registeredBefore as string);
     }
 
-    let data: any[];
-    let total: number;
-
     if (q) {
+      if (rawCursor) {
+        return res.status(400).json({
+          error: 'BadRequest',
+          message: 'Cursor pagination is not supported with full-text search q',
+        });
+      }
       // #1604 — Use the shared text-search helper (text index + relevance scoring)
       const result = await textSearch(PatientModel, q, filter, page, limit);
-      data = result.data;
-      total = result.meta.total;
-    } else {
-      // No query — return paginated list sorted by lastName
-      const result = await paginate(PatientModel, filter, page, limit, { lastName: 1 });
-      data = result.data;
-      total = result.meta.total;
+      const total = result.meta.total;
+      return res.json({
+        status: 'success',
+        data: result.data.map(toPatientResponse),
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
     }
+
+    if (rawCursor) {
+      let position;
+      try {
+        position = decodePatientSearchCursor(rawCursor);
+      } catch (err) {
+        if (err instanceof InvalidCursorError) {
+          return res.status(400).json({ error: 'InvalidCursor', message: err.message });
+        }
+        throw err;
+      }
+
+      const cursorQuery = combineFilters(filter, afterPatientSearchCursorFilter(position));
+      const docs = (await PatientModel.find(cursorQuery)
+        .sort(LAST_NAME_ASC)
+        .limit(limit + 1)
+        .lean()) as Array<Record<string, any>>;
+
+      const hasMore = docs.length > limit;
+      const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+      const last = pageDocs[pageDocs.length - 1];
+      const nextCursor =
+        hasMore && last && last._id
+          ? encodePatientSearchCursor({
+              lastName: String(last.lastName ?? ''),
+              id: String(last._id),
+            })
+          : null;
+
+      return res.json({
+        status: 'success',
+        data: pageDocs.map(toPatientResponse),
+        meta: {
+          limit,
+          count: pageDocs.length,
+          hasMore,
+          hasNext: hasMore,
+          nextCursor,
+        },
+      });
+    }
+
+    // No query & no cursor — return paginated list sorted deterministically by lastName, _id
+    const result = await paginate(PatientModel, filter, page, limit, { ...LAST_NAME_ASC });
+    const paginationMeta = ((result as any).meta ?? result.pagination ?? {}) as Record<string, any>;
+    const total = Number(paginationMeta.total ?? 0);
+    const totalPages = Math.ceil(total / limit);
+    const hasNext = page < totalPages;
+    const last = result.data[result.data.length - 1] as
+      | { _id?: unknown; lastName?: string }
+      | undefined;
+    const nextCursor =
+      hasNext && last?._id
+        ? encodePatientSearchCursor({
+            lastName: String(last.lastName ?? ''),
+            id: String(last._id),
+          })
+        : null;
 
     return res.json({
       status: 'success',
-      data: data.map(toPatientResponse),
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      data: result.data.map(toPatientResponse),
+      meta: { total, page, limit, totalPages, hasNext, hasMore: hasNext, nextCursor },
     });
   })
 );
