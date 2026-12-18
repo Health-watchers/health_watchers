@@ -14,4 +14,9 @@ export const createBatchPaymentSchema = z.object({
   currency: z.enum(['XLM', 'USDC']),
 });
 
+export const confirmBatchPaymentSchema = z.object({
+  txHash: z.string().min(1, 'Transaction hash is required'),
+});
+
 export type CreateBatchPaymentInput = z.infer<typeof createBatchPaymentSchema>;
+export type ConfirmBatchPaymentInput = z.infer<typeof confirmBatchPaymentSchema>;

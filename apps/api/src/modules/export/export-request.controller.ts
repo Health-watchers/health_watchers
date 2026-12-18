@@ -231,13 +231,18 @@ router.get('/export/download/:token', async (req: Request, res: Response) => {
     exportReq.downloadCount = (exportReq.downloadCount ?? 0) + 1;
     await exportReq.save();
 
-    await auditLog({
-      action: 'DATA_EXPORT_FULFILLED',
-      clinicId: String(exportReq.clinicId),
-      resourceType: 'ExportRequest',
-      resourceId: String(exportReq._id),
-      metadata: { event: 'downloaded', format },
-    });
+    await auditLog(
+      {
+        action: 'DATA_EXPORT_FULFILLED',
+        userId: exportReq.requestedBy ? String(exportReq.requestedBy) : undefined,
+        clinicId: String(exportReq.clinicId),
+        resourceType: 'ExportRequest',
+        resourceId: String(exportReq._id),
+        outcome: 'SUCCESS',
+        metadata: { event: 'downloaded', format },
+      },
+      req
+    );
 
     const base = `health-record-${record.patient.systemId || exportReq.patientId}`;
     if (format === 'pdf') {
