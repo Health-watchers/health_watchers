@@ -345,8 +345,8 @@ export const updateApiKey = async (req: Request, res: Response) => {
  * @swagger
  * /api-keys/{id}/rotate:
  *   post:
- *     summary: Rotate an API key, invalidating the old raw key
- *     description: Generates a new raw key and hash for the existing key record. The old raw key stops working immediately; the new raw key is returned once.
+ *     summary: Rotate an API key with an optional dual-key grace period
+ *     description: Generates a new raw key and hash for the existing key record (ADR-022). By default the previous key remains valid for 24 hours (configurable up to 168h, or 0 for immediate hard cutover). The new raw key is returned once.
  *     tags: [ApiKeys]
  *     security:
  *       - bearerAuth: []
@@ -355,6 +355,19 @@ export const updateApiKey = async (req: Request, res: Response) => {
  *         in: path
  *         required: true
  *         schema: { type: string }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               gracePeriodHours:
+ *                 type: number
+ *                 minimum: 0
+ *                 maximum: 168
+ *                 default: 24
+ *                 description: 'Hours the previous key stays valid (0 = immediate invalidation)'
  *     responses:
  *       200:
  *         description: API key rotated
@@ -443,6 +456,7 @@ export const rotateApiKey = async (req: Request, res: Response) => {
           oldPrefix: existing.prefix,
           newPrefix: prefix,
           gracePeriodHours: graceHours,
+          previousKeyExpiresAt: previousKeyExpiresAt ? previousKeyExpiresAt.toISOString() : null,
         },
       },
       req

@@ -293,6 +293,20 @@ Custom rules and allowlists are configured in `.gitleaks.toml`:
 - Kubernetes configuration files with placeholders
 - CI/CD workflow files with test credentials
 
+#### 4. Gitleaks Triage & Workflow Consolidation (#1848)
+
+- **Workflow Failure Root Cause**:
+  1. `security-scan.yml` invoked `gitleaks/gitleaks-action@v2`, which requires a commercial `GITLEAKS_LICENSE` for GitHub Organization repositories.
+  2. `secrets-scanning.yml` failed at `Set up job` due to invalid action inputs (`with: args:`) and mismatched commit-SHA pins.
+- **Resolution**: Consolidated Gitleaks into `.github/workflows/secrets-scanning.yml` (removed the duplicate `secrets-scan` job from `security-scan.yml`) and switched to installing and running the open-source Gitleaks CLI (`v8.24.2`, verified via SHA-256 checksum) directly.
+- **Findings Triage** (0 real production secrets found):
+  | Pattern / File | Classification | Disposition |
+  |---|---|---|
+  | `apps/api/src/utils/redact.ts:3` (`mongodb://u:p@ss@host/db`) | Confirmed false positive (code comment illustrating `@` in password redaction) | Allowlisted (`u:p@ss@host`) in `.gitleaks.toml` |
+  | `docker-compose.yml`, `docker-compose.dev.yml`, `.docker-compose-backup/*` (`admin:password123`, `${MONGO_ROOT_*}`) | Confirmed false positive (local dev placeholders & env templates) | Allowlisted in `.gitleaks.toml` |
+  | `k8s/mongodb-replica-set-*.{yaml,js}` (`user:pass`, `$(MONGO_INITDB_ROOT_*)`) | Confirmed false positive (documentation print statements & K8s secret refs) | Allowlisted in `.gitleaks.toml` |
+  | `.github/workflows/preview-deploy.yml` (`preview-*-secret-pr-${PR_NUM}`) | Confirmed false positive (ephemeral PR preview env template) | Already allowlisted via `\.github/workflows/.*\.yml$` |
+
 ### Best Practices
 
 #### DO:
