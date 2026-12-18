@@ -204,13 +204,23 @@ docker compose --profile core --profile elk up -d
 
 ### Production Deployment
 
-Use the production override file:
+Use `docker-compose.prod.yml` as an override layer on top of `docker-compose.yml`:
 
 ```bash
-# Deploy with production settings
-docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core up -d
+# Copy environment file and fill in production secrets
+cp .env.example .env.production
 
-# Ensure all production environment variables are set in .env
+# Build and start with production overrides
+docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml --profile core up -d --build
+
+# Check status
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core ps
+
+# View logs
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core logs -f api
+
+# Stop services gracefully
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core down
 ```
 
 Production differences:
@@ -220,26 +230,6 @@ Production differences:
 - Redis with authentication
 - Healthchecks enabled
 - Resource limits enforced
-
-### Production Deployment
-
-```bash
-# Copy environment file
-cp .env.example .env.production
-# Edit .env.production with production values
-
-# Start with production compose file
-docker-compose -f docker-compose.prod.yml up -d
-
-# Check status
-docker-compose -f docker-compose.prod.yml ps
-
-# View logs
-docker-compose -f docker-compose.prod.yml logs -f api
-
-# Stop services gracefully
-docker-compose -f docker-compose.prod.yml down
-```
 
 ### Production Environment Variables
 
@@ -1275,16 +1265,16 @@ readinessProbe:
 **Solutions:**
 ```bash
 # Check MongoDB is running
-docker-compose -f docker-compose.prod.yml ps mongo
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core ps mongodb
 
 # Check logs
-docker-compose -f docker-compose.prod.yml logs mongo
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core logs mongodb
 
 # Verify connection string in .env
 echo $MONGO_URI
 
 # Restart MongoDB
-docker-compose -f docker-compose.prod.yml restart mongo
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core restart mongodb
 ```
 
 ### Issue: High Memory Usage
@@ -1410,10 +1400,10 @@ See [`docs/BACKUP_VERIFICATION.md`](BACKUP_VERIFICATION.md) for the full backup 
 **Docker Compose (staging):**
 ```bash
 # Pull new images
-docker-compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core pull
 
 # Restart with zero-downtime (requires multiple replicas or external load balancer)
-docker-compose -f docker-compose.prod.yml up -d --no-deps api
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core up -d --no-deps api
 ```
 
 **Kubernetes — Rolling Update:**

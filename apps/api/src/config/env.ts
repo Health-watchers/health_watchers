@@ -41,7 +41,7 @@ function positiveIntString(defaultValue: string) {
     .default(defaultValue);
 }
 
-const envSchema = z.object({
+export const envSchema = z.object({
   MONGO_URI: z
     .string({ required_error: 'Missing required env var: MONGO_URI' })
     .min(1, 'Missing required env var: MONGO_URI'),
@@ -204,6 +204,32 @@ const envSchema = z.object({
   RATE_LIMIT_MAX_REQUESTS: positiveIntString('100'),
   AUTH_RATE_LIMIT_MAX_REQUESTS: positiveIntString('10'),
 });
+
+/**
+ * Canonical list of secret environment keys validated by `envSchema`.
+ * Used to keep Kubernetes ExternalSecret manifests (`k8s/external-secrets*.yaml`)
+ * in sync with the application schema (see `scripts/k8s/sync-external-secrets.mjs`).
+ */
+export const SECRET_ENV_KEYS = [
+  'MONGO_URI',
+  'REDIS_URL',
+  'JWT_ACCESS_TOKEN_SECRET',
+  'JWT_REFRESH_TOKEN_SECRET',
+  'QR_CHECKIN_SECRET',
+  'TELEHEALTH_LINK_SECRET',
+  'FIELD_ENCRYPTION_KEY',
+  'FIELD_ENCRYPTION_BLIND_INDEX_KEY',
+  'AUDIT_ENCRYPTION_KEY',
+  'BACKUP_ENCRYPTION_KEY',
+  'WEBHOOK_SIGNING_SECRET',
+  'WEBHOOK_SIGNING_SECRET_PREVIOUS',
+  'GEMINI_API_KEY',
+  'GOOGLE_SPEECH_API_KEY',
+  'OPENAI_API_KEY',
+  'SMTP_USER',
+  'SMTP_PASS',
+  'SENTRY_DSN',
+] as const satisfies ReadonlyArray<keyof typeof envSchema.shape>;
 
 const result = envSchema.safeParse(process.env);
 

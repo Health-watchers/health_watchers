@@ -46,8 +46,7 @@ paths = [
   '''build/''',
   '''\.next/''',
 
-  # Kubernetes and Docker configuration files with placeholder credentials
-  '''k8s/secrets\.yaml$''',
+  # Kubernetes and Docker configuration files with non-secret local dev settings
   '''k8s/mongodb-replica-set-init\.js$''',
   '''k8s/mongodb-replica-set-statefulset\.yaml$''',
   '''docker-compose\..*\.yml$''',
@@ -115,3 +114,15 @@ id = "health-watchers-gemini-api-key"
 description = "Google Gemini / Generative AI API key"
 regex = '''(?i)(gemini|generative)[_-]?api[_-]?key\s*[=:]\s*['"]?AIza[0-9A-Za-z\-_]{35}['"]?'''
 tags = ["secret", "api-key", "google"]
+
+[[rules]]
+id = "kubernetes-secret-manifest-data"
+description = "Kubernetes Secret manifest containing inline data or stringData values (use ExternalSecret instead)"
+path = '''\.ya?ml$'''
+regex = '''(?ms)^kind:\s*Secret\b.*?^(?:data|stringData):\s*\n(?:\s+#[^\n]*\n)*\s+[A-Za-z0-9._-]+:\s*\S+'''
+tags = ["secret", "kubernetes", "policy"]
+
+  [rules.allowlist]
+  # Allow Helm templates that use Go template expressions rather than literal values
+  paths = ['''^helm/.*templates/''']
+  regexes = ['''\{\{.*\}\}''']

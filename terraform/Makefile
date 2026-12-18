@@ -10,7 +10,7 @@ ENV ?= dev
 ENV_DIR := environments/$(ENV)
 TF := terraform -chdir=$(ENV_DIR)
 
-.PHONY: _check init plan apply destroy fmt validate output
+.PHONY: _check init plan apply destroy fmt fmt-check validate lint security output
 
 _check:
 	@test -d "$(ENV_DIR)" || { echo "Unknown ENV '$(ENV)' (expected environments/<env>)"; exit 1; }
@@ -35,3 +35,12 @@ validate: _check
 
 fmt:
 	terraform fmt -recursive
+
+fmt-check:
+	terraform fmt -check -recursive -diff
+
+lint:
+	tflint --init --config=.tflint.hcl && tflint --recursive --config=.tflint.hcl
+
+security:
+	checkov -d . --framework terraform --compact

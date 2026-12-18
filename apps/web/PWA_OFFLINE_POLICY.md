@@ -47,16 +47,24 @@ Health Watchers implements Progressive Web App (PWA) offline support to ensure c
 - Users must explicitly opt-in to cache sensitive data (future feature)
 - All cached data is stored locally on the device
 
-### Offline Form Submissions
-- Form submissions made while offline are queued in IndexedDB
+### Offline Form Submissions & Sync Conflicts
+- Form submissions made while offline are queued in IndexedDB (`HealthWatchers` database)
 - Queued forms are synced when connectivity is restored
 - Users receive confirmation when forms are successfully synced
 - Failed submissions are retained for manual retry
+- **Sync conflicts are NEVER stored in `localStorage`**:
+  - Conflicts are minimized to record IDs (`id` / `_id`) and changed fields only (full PHI records are not stored)
+  - Minimized conflicts are stored in IndexedDB (`HealthWatchersConflicts`) encrypted with AES-256-GCM using a per-session, non-extractable WebCrypto key held exclusively in memory
+  - Conflict records expire automatically after 24 hours, and any record encrypted with a previous session's key is undecryptable and purged on read
 
-### Cache Invalidation
+### Cache & Offline Store Invalidation
 - Caches are automatically cleared on app updates
 - Users can manually clear cache via browser settings
-- Sensitive data caches are cleared on logout
+- **On logout and HIPAA idle timeout (`lib/idleTimeout.ts`)**, `clearAllOfflineStores()` immediately purges:
+  - IndexedDB pending form queue (`HealthWatchers` / `pendingForms`)
+  - Encrypted IndexedDB sync conflicts (`HealthWatchersConflicts`) and the in-memory WebCrypto session key
+  - Any legacy `localStorage['_conflicts']` entry
+  - Service Worker clinical and API caches (`clinical-data-cache-v1`, `api-cache-v1`)
 
 ## User Experience
 

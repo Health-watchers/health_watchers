@@ -26,6 +26,7 @@ beforeEach(() => {
   // /api/settings/me on mount → not signed in; /api/auth/logout → ok
   global.fetch = jest.fn().mockResolvedValue({ ok: false, json: async () => ({}) }) as jest.Mock;
   sessionStorage.setItem('mfa_temp_token', 'temp');
+  localStorage.setItem('_conflicts', JSON.stringify([{ id: 'legacy', local: {}, remote: {} }]));
 });
 
 describe('AuthProvider logout', () => {
@@ -45,6 +46,7 @@ describe('AuthProvider logout', () => {
     expect(queryClient.getQueryData(['patients'])).toBeUndefined();
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
     expect(sessionStorage.getItem('mfa_temp_token')).toBeNull();
+    expect(localStorage.getItem('_conflicts')).toBeNull();
     expect(getAuth().user).toBeNull();
     expect(mockRouter.replace).toHaveBeenCalledWith('/login?session=expired');
   });
@@ -59,6 +61,7 @@ describe('AuthProvider logout', () => {
     });
 
     expect(queryClient.getQueryData(['me'])).toBeUndefined();
+    expect(localStorage.getItem('_conflicts')).toBeNull();
     expect(mockRouter.push).toHaveBeenCalledWith('/login');
   });
 });

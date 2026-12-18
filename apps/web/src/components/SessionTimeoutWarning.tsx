@@ -8,6 +8,7 @@ import {
   DEFAULT_WARNING_SECONDS,
   SESSION_CHANNEL,
   SessionMessage,
+  clearOfflineStoresOnSessionEnd,
   getIdleState,
 } from '@/lib/idleTimeout';
 
@@ -77,6 +78,7 @@ export function SessionTimeoutWarning() {
       warningRef.current = false;
       setShowWarning(false);
       if (broadcast) channelRef.current?.postMessage({ type: 'logout' } satisfies SessionMessage);
+      void clearOfflineStoresOnSessionEnd();
       void logout({ reason: 'idle_timeout' });
     },
     [logout]

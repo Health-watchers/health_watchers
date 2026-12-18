@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
+import { clearAllOfflineStores } from '@/lib/offline-sync';
 
 export type AppRole =
   | 'SUPER_ADMIN'
@@ -135,6 +136,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Drop every cached query so no protected data stays in memory after sign-out
       queryClient.cancelQueries();
       queryClient.clear();
+      // Purge all offline PHI stores (IndexedDB pending forms, encrypted conflicts, SW caches)
+      await clearAllOfflineStores();
       sessionStorage.removeItem('mfa_temp_token');
       sessionStorage.removeItem('mfa_methods');
       setUser(null);

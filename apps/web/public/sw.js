@@ -265,7 +265,30 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'STORE_PENDING_FORM') {
     storePendingForm(event.data.form);
   }
+
+  if (event.data && event.data.type === 'CLEAR_OFFLINE_CACHES') {
+    event.waitUntil(
+      Promise.allSettled([
+        caches.delete(CACHE_STRATEGIES.CLINICAL_DATA),
+        caches.delete(CACHE_STRATEGIES.API),
+        clearPendingFormsStore(),
+      ])
+    );
+  }
 });
+
+function clearPendingFormsStore() {
+  return openIndexedDB().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const transaction = db.transaction(['pendingForms'], 'readwrite');
+        const store = transaction.objectStore('pendingForms');
+        const request = store.clear();
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => resolve();
+      })
+  );
+}
 
 function storePendingForm(form) {
   openIndexedDB().then((db) => {
