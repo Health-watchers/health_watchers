@@ -1,0 +1,19 @@
+name: "Health Watchers CodeQL Configuration"
+
+# Enable the security-extended query suite for deeper SAST coverage (#1849)
+queries:
+  - uses: security-extended
+
+# Scope analysis to application and shared package source code to prevent OOM
+# on the monorepo and exclude generated/vendored artifacts.
+paths:
+  - apps
+  - packages
+
+paths-ignore:
+  - "**/node_modules/**"
+  - "**/dist/**"
+  - "**/.next/**"
+  - "**/coverage/**"
+  - "**/*.min.js"
+  - "**/__fixtures__/**"
