@@ -3,6 +3,24 @@ name: Performance Suite
 on:
   pull_request:
     branches: [main, develop]
+  schedule:
+    # Nightly staging load test (skips cleanly if STAGING_PERF_URL is not configured)
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Performance test suite to run'
+        required: true
+        default: 'baseline'
+        type: choice
+        options:
+          - baseline
+          - load
+          - stress
+      target_url:
+        description: 'Optional target URL override for load/stress suites (defaults to vars.STAGING_PERF_URL)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -13,14 +31,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  load:
-    name: Load Test (PR Smoke)
+  # ── PR & On-Demand Baseline (Compose + Seed, 20 VUs, p95 regression gate) ──
+  pr-baseline:
+    name: PR Smoke & Baseline Load (Compose + Seed)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 15
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.suite == 'baseline')
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: '20'
+          cache: 'npm'
 
       - name: Setup k6
         run: |
@@ -29,194 +56,138 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y k6
 
-      - name: Start API with dependencies
-        run: docker compose up -d mongodb redis api
+      - name: Start API stack via Docker Compose
+        run: docker compose --profile core up -d mongodb redis api
         env:
-          NODE_ENV: test
+          NODE_ENV: development
 
       - name: Wait for API readiness
         run: |
           echo "Waiting for API to be ready..."
-          for _i in {1..30}; do
+          for _i in {1..45}; do
             if curl -sf http://localhost:3001/health > /dev/null; then
-              echo "✅ API is ready"
+              echo "API is ready"
               exit 0
             fi
-            echo "Waiting..."
             sleep 2
           done
-          echo "❌ API failed to start"
-          docker compose logs api
+          echo "API failed to start"
+          docker compose --profile core logs api
           exit 1
 
-      - name: Run smoke test
+      - name: Seed database for deterministic performance runs
+        run: |
+          docker compose --profile core exec -T api \
+            npx ts-node --project scripts/tsconfig.seed.json scripts/seed.ts
+        env:
+          MONGO_URI: mongodb://admin:password123@mongodb:27017/health_watchers?authSource=admin
+
+      - name: Obtain seeded auth token
+        id: auth
+        run: |
+          TOKEN=$(curl -sf -X POST http://localhost:3001/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"doctor@seed.dev","password":"Seed@1234!"}' \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);console.log(j.data?.accessToken||j.accessToken||'')}catch{console.log('')}})")
+          if [ -z "$TOKEN" ]; then
+            echo "Failed to obtain auth token from seeded user"
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          echo "token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Run k6 smoke test
         id: smoke
         run: |
+          mkdir -p performance/results
           k6 run k6/smoke-test.js \
             --env BASE_URL=http://localhost:3001 \
-            --summary-export=smoke-summary.json
+            --env AUTH_TOKEN="${{ steps.auth.outputs.token }}" \
+            --env K6_VUS=5 \
+            --env K6_DURATION=20s \
+            --summary-export=performance/results/smoke-summary.json
         continue-on-error: true
 
-      - name: Check for performance regressions
+      - name: Run k6 baseline load test (20 VUs)
+        id: baseline
+        run: |
+          k6 run performance/scripts/k6-baseline.js \
+            --env BASE_URL=http://localhost:3001 \
+            --env AUTH_TOKEN="${{ steps.auth.outputs.token }}" \
+            --env K6_VUS=20 \
+            --summary-export=performance/results/baseline-summary.json
+        continue-on-error: true
+
+      - name: Evaluate p95 thresholds and publish job summary
+        id: evaluate
         if: always()
         run: |
           node - <<'NODE'
           const fs = require('fs');
           const baselines = require('./performance/baselines/baselines.json');
-          
-          if (!fs.existsSync('./smoke-summary.json')) {
-            console.error('No smoke test results found');
+          const summaryPath = './performance/results/baseline-summary.json';
+
+          if (!fs.existsSync(summaryPath)) {
+            console.error('Baseline summary not found at', summaryPath);
             process.exit(1);
           }
-          
-          const summary = JSON.parse(fs.readFileSync('./smoke-summary.json', 'utf8'));
+
+          const summary = JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
           const threshold = baselines.regression_threshold_percent / 100;
-          const results = [];
+          const rows = [];
           let hasRegression = false;
-          
-          // Check key endpoints from smoke test
-          const endpointMap = {
-            'health_check_duration': 'baseline_health',
-            'auth_login_duration': 'baseline_patient_list', // proxy for auth latency
-            'patient_list_duration': 'baseline_patient_list',
-          };
-          
-          for (const [metric, baselineKey] of Object.entries(endpointMap)) {
-            const actual = summary.metrics?.[metric]?.values?.['p(95)'];
-            const baseline = baselines.baselines[baselineKey];
-            
-            if (!actual || !baseline) continue;
-            
-            const limit = baseline * (1 + threshold);
-            const pass = actual <= limit;
-            const percentChange = ((actual - baseline) / baseline * 100).toFixed(1);
-            
-            if (!pass) hasRegression = true;
-            
-            results.push({
-              metric,
-              baseline,
-              actual: Math.round(actual),
-              limit: Math.round(limit),
-              change: percentChange + '%',
-              status: pass ? '✅' : '❌'
-            });
-          }
-          
-          console.log('\n═══════════════════════════════════════════════');
-          console.log(' PR SMOKE TEST - PERFORMANCE CHECK');
-          console.log('═══════════════════════════════════════════════\n');
-          
-          results.forEach(r => {
-            console.log(`${r.status} ${r.metric}:`);
-            console.log(`   Baseline: ${r.baseline}ms`);
-            console.log(`   Actual:   ${r.actual}ms (${r.change})`);
-            console.log(`   Limit:    ${r.limit}ms`);
-            console.log('');
-          });
-          
-          if (hasRegression) {
-            console.error('❌ Performance regression detected!');
-            console.error('   One or more endpoints exceed the 20% threshold.');
-            console.error('   Review the changes or update baselines if intentional.');
-            process.exit(1);
-          } else {
-            console.log('✅ No performance regressions detected');
-          }
-          NODE
-
-      - name: Upload smoke test results
-        if: always()
-        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
-        with:
-          name: smoke-test-results-pr-${{ github.event.pull_request.number }}
-          path: smoke-summary.json
-          retention-days: 14
-
-  stress:
-    name: Stress Test
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    if: github.event.pull_request.head.repo.full_name == github.repository
-
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - name: Setup k6
-        run: |
-          curl -fsSL https://dl.k6.io/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/k6-archive-keyring.gpg
-          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
-          sudo apt-get update
-          sudo apt-get install -y k6
-
-      - name: Start API
-        run: docker compose up -d mongodb api
-        env:
-          NODE_ENV: test
-
-      - name: Wait for API
-        run: |
-          for _i in {1..30}; do
-            curl -sf http://localhost:3001/health && exit 0
-            sleep 2
-          done
-          docker compose logs api
-          exit 1
-
-      - name: Run k6 performance tests
-        id: k6
-        run: |
-          k6 run performance/scripts/k6-baseline.js \
-            --env BASE_URL=http://localhost:3001 \
-            --env AUTH_TOKEN=${{ secrets.PERF_TEST_TOKEN }} \
-            --summary-export=performance/summary.json
-        continue-on-error: true
-
-      - name: Evaluate regression thresholds
-        id: regression
-        run: |
-          node - <<'NODE'
-          const summary = require('./performance/summary.json');
-          const baselines = require('./performance/baselines/baselines.json');
-          const threshold = baselines.regression_threshold_percent / 100;
-          const results = [];
-          let failed = false;
 
           for (const [metric, baseline] of Object.entries(baselines.baselines)) {
             const actual = summary.metrics?.[metric]?.values?.['p(95)'];
             if (typeof actual !== 'number') continue;
             const limit = baseline * (1 + threshold);
             const pass = actual <= limit;
-            if (!pass) failed = true;
-            results.push({ metric, baseline, actual: Math.round(actual), limit: Math.round(limit), pass });
+            if (!pass) hasRegression = true;
+            const delta = (((actual - baseline) / baseline) * 100).toFixed(1);
+            rows.push({
+              metric,
+              baseline,
+              actual: Math.round(actual),
+              limit: Math.round(limit),
+              delta: `${Number(delta) >= 0 ? '+' : ''}${delta}%`,
+              status: pass ? 'PASS' : 'FAIL',
+            });
           }
 
-          console.log(JSON.stringify(results, null, 2));
-          if (failed) process.exit(1);
+          let md = '## Performance Baseline Results (20 VUs)\n\n';
+          md += '| Metric | p95 (ms) | Baseline (ms) | Limit (ms) | Delta | Status |\n';
+          md += '|---|---:|---:|---:|---:|---|\n';
+          for (const r of rows) {
+            md += `| \`${r.metric}\` | ${r.actual} | ${r.baseline} | ${r.limit} | ${r.delta} | ${r.status} |\n`;
+          }
+          if (rows.length === 0) {
+            md += '| _no metrics recorded_ | n/a | n/a | n/a | n/a | FAIL |\n';
+            hasRegression = true;
+          }
+
+          fs.writeFileSync('./performance/results/summary.md', md, 'utf8');
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
+          }
+          console.log(md);
+
+          if (hasRegression) {
+            console.error('Performance regression detected (> ' + baselines.regression_threshold_percent + '% over baseline).');
+            process.exit(1);
+          }
           NODE
 
       - name: Post results as PR comment
-        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
           script: |
             const fs = require('fs');
-            const baselines = require('./performance/baselines/baselines.json');
-            let body = '## Performance Test Results\n\n';
-            body += '| Metric | p95 ms | Baseline ms | Limit ms | Status |\n|---|---:|---:|---:|---|\n';
-            try {
-              const summary = JSON.parse(fs.readFileSync('performance/summary.json', 'utf8'));
-              const threshold = baselines.regression_threshold_percent / 100;
-              for (const [metric, baseline] of Object.entries(baselines.baselines)) {
-                const actual = summary.metrics?.[metric]?.values?.['p(95)'];
-                if (typeof actual !== 'number') continue;
-                const limit = baseline * (1 + threshold);
-                body += `| ${metric} | ${Math.round(actual)} | ${baseline} | ${Math.round(limit)} | ${actual <= limit ? 'pass' : 'fail'} |\n`;
-              }
-            } catch (error) {
-              body += '| unavailable | n/a | n/a | n/a | fail |\n';
+            let body = '## Performance Baseline Results\n\nResults unavailable — check workflow logs.';
+            if (fs.existsSync('./performance/results/summary.md')) {
+              body = fs.readFileSync('./performance/results/summary.md', 'utf8');
             }
-            body += `\nRun: ${context.sha.substring(0, 7)}`;
+            body += `\n_Commit: \`${context.sha.substring(0, 7)}\`_`;
             await github.rest.issues.createComment({
               issue_number: context.issue.number,
               owner: context.repo.owner,
@@ -224,61 +195,131 @@ jobs:
               body,
             });
 
-      - name: Fail if k6 failed
-        if: steps.k6.outcome == 'failure'
+      - name: Upload k6 JSON results
+        if: always()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: perf-baseline-results-${{ github.run_id }}
+          path: performance/results/
+          retention-days: 30
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose --profile core down -v
+
+      - name: Enforce smoke & baseline thresholds
+        if: steps.smoke.outcome == 'failure' || steps.baseline.outcome == 'failure' || steps.evaluate.outcome == 'failure'
         run: exit 1
 
-      - name: Fail if regression detected
-        if: steps.regression.outcome == 'failure'
-        run: exit 1
-
-  benchmark:
-    name: Benchmark
+  # ── Scheduled / Manual Heavy Load & Stress (Dedicated Staging Target Only) ─
+  staging-heavy:
+    name: Staging Heavy Load & Stress Test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 30
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && (github.event.inputs.suite == 'load' || github.event.inputs.suite == 'stress'))
 
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Check staging performance target configuration
+        id: preflight
+        env:
+          INPUT_URL: ${{ github.event.inputs.target_url }}
+          VAR_URL: ${{ vars.STAGING_PERF_URL }}
+        run: |
+          TARGET="${INPUT_URL:-$VAR_URL}"
+          if [ -z "$TARGET" ]; then
+            echo "has_target=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Heavy performance tests skipped::Set repository variable STAGING_PERF_URL (or pass target_url via workflow_dispatch) to run heavy load/stress tests."
+            {
+              echo "## Heavy Performance Tests Skipped"
+              echo ""
+              echo "No staging target URL is configured (\`vars.STAGING_PERF_URL\` is unset)."
+              echo "Configure \`STAGING_PERF_URL\` in repository variables to enable scheduled load/stress runs."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "has_target=true" >> "$GITHUB_OUTPUT"
+            echo "target_url=$TARGET" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout code
+        if: steps.preflight.outputs.has_target == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Setup k6
+        if: steps.preflight.outputs.has_target == 'true'
         run: |
           curl -fsSL https://dl.k6.io/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/k6-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
           sudo apt-get update
           sudo apt-get install -y k6
 
-      - name: Start API
-        run: docker compose up -d mongodb redis api
+      - name: Verify staging target reachability
+        if: steps.preflight.outputs.has_target == 'true'
         env:
-          NODE_ENV: test
-
-      - name: Wait for API
+          TARGET_URL: ${{ steps.preflight.outputs.target_url }}
         run: |
-          for _i in {1..30}; do
-            curl -sf http://localhost:3001/health && exit 0
-            sleep 2
-          done
-          docker compose logs api
-          exit 1
+          curl -sf --max-time 10 "${TARGET_URL%/}/health" > /dev/null || {
+            echo "::error::Staging target ${TARGET_URL} failed /health check"
+            exit 1
+          }
 
-      - name: Run benchmark suite
-        id: benchmark
+      - name: Run k6 heavy suite against staging
+        if: steps.preflight.outputs.has_target == 'true'
+        id: heavy
+        env:
+          TARGET_URL: ${{ steps.preflight.outputs.target_url }}
+          SUITE: ${{ github.event.inputs.suite || 'load' }}
+          AUTH_TOKEN: ${{ secrets.PERF_TEST_TOKEN }}
+          PERF_EMAIL: ${{ secrets.E2E_DOCTOR_EMAIL }}
+          PERF_PASSWORD: ${{ secrets.E2E_DOCTOR_PASSWORD }}
         run: |
-          k6 run performance/scripts/k6-baseline.js \
-            --env BASE_URL=http://localhost:3001 \
-            --env AUTH_TOKEN=${{ secrets.PERF_TEST_TOKEN }} \
-            --summary-export=performance/benchmark-summary.json
-        continue-on-error: true
+          mkdir -p performance/results
+          SCRIPT="k6/load-test.js"
+          if [ "$SUITE" = "stress" ]; then
+            SCRIPT="k6/stress-test.js"
+          fi
+          k6 run "$SCRIPT" \
+            --env BASE_URL="$TARGET_URL" \
+            --env AUTH_TOKEN="$AUTH_TOKEN" \
+            --env PERF_EMAIL="$PERF_EMAIL" \
+            --env PERF_PASSWORD="$PERF_PASSWORD" \
+            --summary-export="performance/results/${SUITE}-summary.json"
 
-      - name: Upload benchmark results
-        if: always()
+      - name: Publish staging trend summary
+        if: always() && steps.preflight.outputs.has_target == 'true'
+        env:
+          SUITE: ${{ github.event.inputs.suite || 'load' }}
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const suite = process.env.SUITE || 'load';
+          const file = `./performance/results/${suite}-summary.json`;
+          if (!fs.existsSync(file)) process.exit(0);
+          const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const dur = s.metrics?.http_req_duration?.values || {};
+          const failRate = s.metrics?.http_req_failed?.values?.rate;
+          const rps = s.metrics?.http_reqs?.values?.rate;
+          const md = [
+            `## Staging ${suite.toUpperCase()} Test Summary`,
+            '',
+            '| Metric | Value |',
+            '|---|---:|',
+            `| p50 latency | ${dur.med ? Math.round(dur.med) + ' ms' : 'n/a'} |`,
+            `| p95 latency | ${dur['p(95)'] ? Math.round(dur['p(95)']) + ' ms' : 'n/a'} |`,
+            `| p99 latency | ${dur['p(99)'] ? Math.round(dur['p(99)']) + ' ms' : 'n/a'} |`,
+            `| Error rate | ${typeof failRate === 'number' ? (failRate * 100).toFixed(2) + '%' : 'n/a'} |`,
+            `| Throughput | ${typeof rps === 'number' ? rps.toFixed(1) + ' req/s' : 'n/a'} |`,
+          ].join('\n');
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
+          }
+          NODE
+
+      - name: Upload staging k6 JSON results
+        if: always() && steps.preflight.outputs.has_target == 'true'
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          name: benchmark-results-${{ github.run_id }}
-          path: performance/benchmark-summary.json
+          name: perf-staging-${{ github.event.inputs.suite || 'load' }}-${{ github.run_id }}
+          path: performance/results/
           retention-days: 30
-
-      - name: Fail if benchmark failed
-        if: steps.benchmark.outcome == 'failure'
-        run: exit 1

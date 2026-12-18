@@ -14,9 +14,10 @@ const singlePatientTrend = new Trend('single_patient_duration');
 const encountersListTrend = new Trend('encounters_list_duration');
 const paymentsListTrend = new Trend('payments_list_duration');
 
-const BASE_URL = __ENV.BASE_URL || 'http://localhost:3001';
-const TOKEN = __ENV.AUTH_TOKEN || 'test-token';
-const HEADERS = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };
+const BASE_URL = (__ENV.BASE_URL || 'http://localhost:3001').replace(/\/$/, '');
+const PERF_EMAIL = __ENV.PERF_EMAIL || 'doctor@seed.dev';
+const PERF_PASSWORD = __ENV.PERF_PASSWORD || 'Seed@1234!';
+const TARGET_VUS = Number(__ENV.K6_VUS || 20);
 
 export const options = {
   scenarios: {
@@ -25,7 +26,8 @@ export const options = {
       rate: 10,
       timeUnit: '1s',
       duration: '30s',
-      preAllocatedVUs: 20,
+      preAllocatedVUs: TARGET_VUS,
+      maxVUs: Math.max(TARGET_VUS * 2, 40),
     },
   },
   thresholds: {
@@ -37,12 +39,38 @@ export const options = {
   },
 };
 
+export function setup() {
+  if (__ENV.AUTH_TOKEN) {
+    return { token: __ENV.AUTH_TOKEN };
+  }
+
+  const res = http.post(
+    `${BASE_URL}/api/v1/auth/login`,
+    JSON.stringify({ email: PERF_EMAIL, password: PERF_PASSWORD }),
+    { headers: { 'Content-Type': 'application/json' } }
+  );
+
+  let token = '';
+  try {
+    const body = res.json();
+    token = body?.data?.accessToken || body?.accessToken || '';
+  } catch {
+    token = '';
+  }
+
+  return { token };
+}
+
 function record(response, trend, label, predicate) {
   trend.add(response.timings.duration);
   check(response, { [label]: predicate }) || failedRequests.add(1);
 }
 
-export default function () {
+export default function (data) {
+  const HEADERS = {
+    Authorization: `Bearer ${data?.token || ''}`,
+    'Content-Type': 'application/json',
+  };
   record(
     http.get(`${BASE_URL}/api/v1/patients`, { headers: HEADERS }),
     patientListTrend,

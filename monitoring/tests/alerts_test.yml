@@ -1,0 +1,210 @@
+# Prometheus alert rule unit tests (`promtool test rules monitoring/tests/alerts_test.yml`)
+# Covers critical alerts: backup staleness, payment failures, and auth anomalies.
+
+rule_files:
+  - ../rules/backup.yml
+  - ../rules/payments.yml
+  - ../rules/security.yml
+
+evaluation_interval: 1m
+
+tests:
+  # ── Backup Staleness & Failure ─────────────────────────────────────────────
+  - interval: 1m
+    input_series:
+      # Last successful full backup timestamp was at t=0; by t=27h (1620m = 97200s) it is > 93600s stale
+      - series: 'backup_run_last_timestamp{kind="full"}'
+        values: '0+0x1700'
+      # Last successful oplog backup timestamp was at t=0; by t=120m (7200s) it is > 5400s stale
+      - series: 'backup_run_last_timestamp{kind="oplog"}'
+        values: '0+0x200'
+      # Backup run explicitly reports failure (0)
+      - series: 'backup_run_status{kind="full"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BackupRunFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: platform
+              dashboard: hw-backup-dr
+              kind: full
+            exp_annotations:
+              summary: 'Last full backup run reported failure'
+              description: 'backup-scheduler.sh exited non-zero for the full run.'
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/BACKUP_AND_DR.md'
+
+      - eval_time: 120m
+        alertname: OplogBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: platform
+              dashboard: hw-backup-dr
+              kind: oplog
+            exp_annotations:
+              summary: 'Last successful oplog (PITR) backup is stale (> 90m old)'
+              description: >
+                The timestamp of the last successful oplog archive
+                (backup_run_last_timestamp{kind="oplog"}) is
+                2h 0m 0s old. Point-in-time recovery is no
+                longer possible within the 1h RPO target. Check the
+                mongodb-oplog-archive CronJob and its mongodump/mongodump --oplog
+                step.
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/BACKUP_AND_DR.md'
+
+      - eval_time: 1620m
+        alertname: FullBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: platform
+              dashboard: hw-backup-dr
+              kind: full
+            exp_annotations:
+              summary: 'Last successful full backup is stale (> 26h old)'
+              description: >
+                The timestamp of the last successful full backup
+                (backup_run_last_timestamp{kind="full"}) is
+                1d 3h 0m 0s old, exceeding the 26h RPO target.
+                Backups may have stopped running entirely — check the
+                mongodb-full-backup CronJob in helm/health-watchers/templates/backup-cronjobs.yaml and
+                the backup-scheduler.sh logs.
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/BACKUP_AND_DR.md'
+
+  # ── Payment Failures & Stellar Service ─────────────────────────────────────
+  - interval: 1m
+    input_series:
+      # Payment expiration job last succeeded at t=0; after 12m (720s > 600s + 1m for) it fires
+      - series: 'payment_expiration_job_last_success_timestamp_seconds'
+        values: '0+0x20'
+      # 2 consecutive failures triggers immediately (for: 0m)
+      - series: 'payment_expiration_job_consecutive_failures'
+        values: '2+0x10'
+      # Stellar service scrape target down
+      - series: 'up{job="health-watchers-stellar"}'
+        values: '0+0x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PaymentExpirationJobConsecutiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: payments
+              dashboard: hw-stellar-payments
+            exp_annotations:
+              summary: >
+                Payment expiration job has failed 2 consecutive times
+              description: >
+                The payment expiration job has encountered 2 consecutive
+                failures. Check MongoDB connectivity and application logs for
+                structured error details (job=payment-expiration-job).
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/PAYMENTS_AND_STELLAR.md'
+
+      - eval_time: 2m
+        alertname: StellarServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: payments
+              dashboard: hw-stellar-payments
+              job: health-watchers-stellar
+            exp_annotations:
+              summary: 'Stellar payment service is down'
+              description: 'The Stellar service has been unreachable for more than 1 minute. Payments cannot be processed.'
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/PAYMENTS_AND_STELLAR.md'
+
+      - eval_time: 12m
+        alertname: PaymentExpirationJobStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: payments
+              dashboard: hw-stellar-payments
+            exp_annotations:
+              summary: 'Payment expiration job has not run successfully in >10 minutes'
+              description: >
+                The payment expiration job last succeeded
+                12m 0s ago (threshold: 10 min).
+                Payments may be stuck in pending status, causing accounting
+                discrepancies and blocking new payments for the same encounter.
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/PAYMENTS_AND_STELLAR.md'
+
+  # ── Security & Authentication Anomalies ────────────────────────────────────
+  - interval: 1m
+    input_series:
+      # 120 unauthorized responses per minute = 2 req/s (> 1 req/s threshold)
+      - series: 'http_requests_total{job="health-watchers-api",status="401"}'
+        values: '0+120x10'
+      # 60 forbidden responses per minute = 1 req/s (> 0.5 req/s threshold)
+      - series: 'http_requests_total{job="health-watchers-api",status="403"}'
+        values: '0+60x10'
+      # Keypair decryption failure counter increments by 1
+      - series: 'mongodb_keypair_decryption_failures_total{job="health-watchers-api"}'
+        values: '0 1 1 1 1'
+      # Rate limiter fell back to in-memory backend
+      - series: 'rate_limit_store_backend{type="memory",pod="api-0",instance="api:3001"}'
+        values: '1+0x5'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HighAuthFailureRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: security
+              dashboard: hw-security
+            exp_annotations:
+              summary: 'High authentication failure rate'
+              description: >
+                Authentication failure rate is 2 req/s (threshold: 1/s).
+                This may indicate a brute-force attack or misconfigured clients.
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/SECURITY_AND_AUTH.md'
+
+      - eval_time: 5m
+        alertname: HighForbiddenRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: security
+              dashboard: hw-security
+            exp_annotations:
+              summary: 'High forbidden request rate'
+              description: >
+                Forbidden (403) rate is 1 req/s (threshold: 0.5/s).
+                This may indicate privilege escalation attempts or misconfigured roles.
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/SECURITY_AND_AUTH.md'
+
+      - eval_time: 2m
+        alertname: StellarKeypairDecryptionFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: security
+              dashboard: hw-security
+              job: health-watchers-api
+            exp_annotations:
+              summary: 'Stellar keypair decryption failure detected'
+              description: >
+                One or more Stellar keypair decryption failures occurred in the last 5 minutes.
+                This may indicate key rotation issues or data corruption.
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/STELLAR_KEYPAIR_DECRYPTION_FAILURE.md'
+
+      - eval_time: 2m
+        alertname: RateLimitMemoryBackendInUse
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: security
+              dashboard: hw-security
+              type: memory
+              pod: api-0
+              instance: api:3001
+            exp_annotations:
+              summary: 'Rate limiting is using the in-memory store'
+              description: >
+                Pod api-0 (api:3001) is using the in-memory
+                rate-limit store instead of Redis. Per-process counters weaken
+                brute-force protection across replicas. Check Redis connectivity and
+                configuration immediately.
+              runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/SECURITY_AND_AUTH.md'
