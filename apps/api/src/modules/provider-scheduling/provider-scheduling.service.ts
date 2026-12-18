@@ -14,7 +14,12 @@ import { TimeOffModel } from './models/time-off.model';
 import { OnCallScheduleModel } from './models/on-call-schedule.model';
 import { generateFreeSlots, overlaps, type Interval, type Slot } from './slotting';
 
-const oid = (v: string | Types.ObjectId): Types.ObjectId => new Types.ObjectId(v);
+const oid = (v: string | Types.ObjectId): Types.ObjectId => {
+  if (!v) {
+    throw new Error('ObjectId value is required');
+  }
+  return new Types.ObjectId(v);
+};
 
 const ACTIVE_APPT_STATUSES = ['scheduled', 'confirmed', 'patient_arrived'];
 
@@ -247,6 +252,7 @@ export async function applyTemplateToProviders(
 
 export async function providerOnRotationDate(
   rotationId: string,
+  clinicId: string,
   date: Date
 ): Promise<{
   rotationId: string;
@@ -254,7 +260,10 @@ export async function providerOnRotationDate(
   cycleDayOffset?: number;
   assignments: Array<{ providerId: string; role: string }>;
 } | null> {
-  const rotation = await ShiftRotationModel.findById(oid(rotationId)).lean();
+  const rotation = await ShiftRotationModel.findOne({
+    _id: oid(rotationId),
+    clinicId: oid(clinicId),
+  }).lean();
   if (!rotation) return null;
 
   const dayMs = 24 * 60 * 60 * 1000;
