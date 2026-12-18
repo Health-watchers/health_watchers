@@ -1,10 +1,11 @@
 import request from 'supertest';
 import express from 'express';
-import mongoSanitize from 'express-mongo-sanitize';
+import { createMongoSanitizeMiddleware } from '../../middlewares/mongo-sanitize.middleware';
 
 const app = express();
+app.set('query parser', 'extended');
 app.use(express.json());
-app.use(mongoSanitize({ replaceWith: '_' }));
+app.use(createMongoSanitizeMiddleware({ replaceWith: '_' }));
 
 app.post('/test', (req, res) => {
   res.json({ body: req.body });
