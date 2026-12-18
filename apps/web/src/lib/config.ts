@@ -20,11 +20,22 @@
  * routes). Keep this distinction in mind when using this file.
  */
 
+const rawApiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').trim();
+
+if (process.env.NODE_ENV === 'production' && !rawApiUrl) {
+  throw new Error(
+    'NEXT_PUBLIC_API_URL is required in production builds. ' +
+      'Set NEXT_PUBLIC_API_URL to the Health Watchers API base URL.'
+  );
+}
+
+const normalizedApiUrl = rawApiUrl.replace(/\/+$/, '');
+
 // ── Public config (safe in Client & Server Components) ────────────────────────
 
 const publicConfig = {
-  /** Base URL of the API service, e.g. http://localhost:3001 */
-  apiUrl: process.env.NEXT_PUBLIC_API_URL ?? '',
+  /** Base URL of the API service (e.g. https://api.healthwatchers.com) */
+  apiUrl: normalizedApiUrl,
 
   /** Stellar network — 'testnet' | 'mainnet' */
   stellarNetwork: (process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? 'testnet') as 'testnet' | 'mainnet',
@@ -65,14 +76,21 @@ const serverConfig = {
   fastlyApiKey: process.env.FASTLY_API_KEY,
 } as const;
 
+function buildVersionedBaseUrl(base: string, version: 'v1' | 'v2'): string {
+  if (!base) return `/api/${version}`;
+  if (base.endsWith(`/api/${version}`)) return base;
+  const stripped = base.replace(/\/api\/v[12]$/, '');
+  return `${stripped}/api/${version}`;
+}
+
 // ── Composed config object ─────────────────────────────────────────────────────
 
 export const webConfig = {
   /** API connectivity */
   api: {
     url: publicConfig.apiUrl,
-    v1BaseUrl: publicConfig.apiUrl ? `${publicConfig.apiUrl.replace(/\/$/, '')}/api/v1` : '/api/v1',
-    v2BaseUrl: publicConfig.apiUrl ? `${publicConfig.apiUrl.replace(/\/$/, '')}/api/v2` : '/api/v2',
+    v1BaseUrl: buildVersionedBaseUrl(publicConfig.apiUrl, 'v1'),
+    v2BaseUrl: buildVersionedBaseUrl(publicConfig.apiUrl, 'v2'),
   },
 
   /** Stellar / blockchain */

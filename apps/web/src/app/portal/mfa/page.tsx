@@ -24,7 +24,7 @@ export default function PortalMFAVerification() {
     setLoading(true);
 
     try {
-      const tempToken = localStorage.getItem('portalMfaTempToken');
+      const tempToken = sessionStorage.getItem('portalMfaTempToken');
       if (!tempToken) {
         setError('Session expired. Please log in again.');
         router.push('/portal/login');
@@ -33,6 +33,7 @@ export default function PortalMFAVerification() {
 
       const response = await fetch('/api/v1/portal/auth/mfa/verify-login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           code: code.replace(/\D/g, ''),
@@ -47,14 +48,11 @@ export default function PortalMFAVerification() {
         return;
       }
 
-      const data = await response.json();
-      localStorage.setItem('portalAccessToken', data.data.accessToken);
-      localStorage.setItem('portalRefreshToken', data.data.refreshToken);
-      localStorage.removeItem('portalMfaTempToken');
+      sessionStorage.removeItem('portalMfaTempToken');
 
       // Redirect to the originally requested URL (deep link) or default to dashboard
-      const returnTo = localStorage.getItem('portalReturnTo') ?? '/portal/dashboard';
-      localStorage.removeItem('portalReturnTo');
+      const returnTo = sessionStorage.getItem('portalReturnTo') ?? '/portal/dashboard';
+      sessionStorage.removeItem('portalReturnTo');
       router.push(returnTo);
     } catch (err) {
       setError('An error occurred. Please try again.');

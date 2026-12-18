@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import {
   buildSignatureHeaders,
   verifySignature,
@@ -7,6 +9,26 @@ import {
   SIGNATURE_HEADER,
   TIMESTAMP_HEADER,
 } from '../webhook-signature';
+
+interface SharedWebhookVector {
+  name: string;
+  description: string;
+  scheme: 'v1' | 'legacy';
+  secret: string;
+  payload: string;
+  header: string;
+  now: number;
+  toleranceSeconds: number;
+  expectedValid: boolean;
+  expectedReason: 'malformed' | 'stale' | 'mismatch' | null;
+}
+
+interface SharedWebhookVectorsFile {
+  schemaVersion: number;
+  scheme: string;
+  defaultToleranceSeconds: number;
+  vectors: SharedWebhookVector[];
+}
 
 const SECRET = 'whsec_test';
 const BODY = JSON.stringify({ event: 'webhook.test', data: { n: 1 } });
@@ -65,5 +87,32 @@ describe('verifyLegacySignature', () => {
   it('rejects a bad signature without throwing', () => {
     expect(verifyLegacySignature(SECRET, BODY, 'deadbeef')).toBe(false);
     expect(verifyLegacySignature(SECRET, BODY, undefined)).toBe(false);
+  });
+});
+
+describe('shared SDK test vectors (sdks/test-vectors/webhooks.json)', () => {
+  const vectorsPath = path.resolve(__dirname, '../../../../../../sdks/test-vectors/webhooks.json');
+  const { vectors } = JSON.parse(fs.readFileSync(vectorsPath, 'utf8')) as SharedWebhookVectorsFile;
+
+  const v1Vectors = vectors.filter((v) => v.scheme === 'v1');
+  const legacyVectors = vectors.filter((v) => v.scheme === 'legacy');
+
+  it.each(v1Vectors)('v1 vector: $name', (vector) => {
+    const result = verifySignature(vector.secret, vector.payload, vector.header, {
+      now: new Date(vector.now * 1000),
+      toleranceSeconds: vector.toleranceSeconds,
+    });
+    expect(result.valid).toBe(vector.expectedValid);
+    if (vector.expectedReason) {
+      expect(result.reason).toBe(vector.expectedReason);
+    } else {
+      expect(result.reason).toBeUndefined();
+    }
+  });
+
+  it.each(legacyVectors)('legacy vector: $name', (vector) => {
+    expect(verifyLegacySignature(vector.secret, vector.payload, vector.header)).toBe(
+      vector.expectedValid
+    );
   });
 });
