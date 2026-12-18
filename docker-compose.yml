@@ -180,7 +180,7 @@ services:
 
   mongo-express:
     profiles: ["dev-tools"]
-    image: mongo-express:latest
+    image: mongo-express:1.0.2-20-alpine3.19
     container_name: health-watchers-mongo-express
     restart: unless-stopped
     depends_on:

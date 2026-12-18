@@ -15,7 +15,24 @@ A small, dependency-light client for the Health Watchers API
     )
 """
 
-from .client import HealthWatchersAPIError, HealthWatchersClient, HealthWatchersError
+from .client import (
+    DocumentsResource,
+    EncountersResource,
+    HealthWatchersAPIError,
+    HealthWatchersClient,
+    HealthWatchersError,
+    LabResultsResource,
+    WebhooksResource,
+)
+from .models import (
+    DocumentRecord,
+    DocumentVersion,
+    Encounter,
+    LabResult,
+    LabResultValue,
+    Webhook,
+    WebhookDelivery,
+)
 from .webhooks import compute_webhook_signature, verify_webhook_signature
 
 __version__ = "0.1.0"
@@ -24,6 +41,17 @@ __all__ = [
     "HealthWatchersClient",
     "HealthWatchersError",
     "HealthWatchersAPIError",
+    "EncountersResource",
+    "LabResultsResource",
+    "DocumentsResource",
+    "WebhooksResource",
+    "Encounter",
+    "LabResult",
+    "LabResultValue",
+    "DocumentRecord",
+    "DocumentVersion",
+    "Webhook",
+    "WebhookDelivery",
     "verify_webhook_signature",
     "compute_webhook_signature",
     "__version__",

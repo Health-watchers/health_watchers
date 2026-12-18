@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/openapi-generator-config",
+  "inputSpec": "../apps/api/docs/openapi.json",
+  "resources": [
+    { "name": "patients", "pathPrefix": "/patients" },
+    { "name": "appointments", "pathPrefix": "/appointments" },
+    { "name": "payments", "pathPrefix": "/payments" },
+    { "name": "encounters", "pathPrefix": "/encounters" },
+    { "name": "labResults", "pathPrefix": "/lab-results" },
+    { "name": "documents", "pathPrefix": "/documents" },
+    { "name": "webhooks", "pathPrefix": "/webhooks" }
+  ],
+  "targets": {
+    "typescript": {
+      "outputManifest": "./javascript/src/generated/openapi-resources.ts"
+    },
+    "python": {
+      "packageDir": "./python/health_watchers"
+    },
+    "java": {
+      "packageDir": "./java/src/main/java/com/healthwatchers/sdk"
+    }
+  }
+}
