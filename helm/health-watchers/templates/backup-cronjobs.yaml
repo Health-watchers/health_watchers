@@ -1,0 +1,212 @@
+{{- if .Values.backup.enabled }}
+{{- $apiImage := include "health-watchers.image" (dict "registry" .Values.global.imageRegistry "repository" .Values.api.image.repository "tag" .Values.api.image.tag) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: health-watchers-backup-config
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+data:
+  {{- range $key, $val := .Values.backup.config }}
+  {{ $key }}: {{ $val | quote }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongodb-full-backup
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedules.full | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 7
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          labels:
+            app: mongodb-full-backup
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ .Values.backup.serviceAccountName }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: backup
+              image: {{ $apiImage }}
+              imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+              command: ["bash", "scripts/backup/backup-scheduler.sh", "--mode", "full"]
+              env:
+                - name: BACKUP_MODE
+                  value: "full"
+                - name: PATH
+                  value: "/usr/local/bin:/usr/bin:/bin"
+              envFrom:
+                - configMapRef:
+                    name: health-watchers-backup-config
+                - secretRef:
+                    name: {{ .Values.backup.secretName }}
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "512Mi"
+                limits:
+                  cpu: "1"
+                  memory: "1Gi"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongodb-incremental-backup
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedules.incremental | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 24
+  failedJobsHistoryLimit: 12
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app: mongodb-incremental-backup
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ .Values.backup.serviceAccountName }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: backup
+              image: {{ $apiImage }}
+              imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+              command: ["bash", "scripts/backup/backup-scheduler.sh", "--mode", "incremental"]
+              env:
+                - name: BACKUP_MODE
+                  value: "incremental"
+                - name: PATH
+                  value: "/usr/local/bin:/usr/bin:/bin"
+              envFrom:
+                - configMapRef:
+                    name: health-watchers-backup-config
+                - secretRef:
+                    name: {{ .Values.backup.secretName }}
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongodb-dr-restore-drill
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedules.drDrill | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 6
+  failedJobsHistoryLimit: 6
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            app: mongodb-dr-restore-drill
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ .Values.backup.serviceAccountName }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: dr-drill
+              image: {{ $apiImage }}
+              imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+              command: ["bash", "scripts/dr/dr-drill.sh", "--scope", "monthly"]
+              envFrom:
+                - configMapRef:
+                    name: health-watchers-backup-config
+                - secretRef:
+                    name: {{ .Values.backup.secretName }}
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "512Mi"
+                limits:
+                  cpu: "1"
+                  memory: "1Gi"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongodb-backup-cost-report
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedules.costReport | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 4
+  failedJobsHistoryLimit: 4
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app: mongodb-backup-cost-report
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ .Values.backup.serviceAccountName }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+            - name: cost-report
+              image: {{ $apiImage }}
+              imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+              command: ["bash", "scripts/backup/backup-cost-report.sh"]
+              envFrom:
+                - configMapRef:
+                    name: health-watchers-backup-config
+                - secretRef:
+                    name: {{ .Values.backup.secretName }}
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "128Mi"
+                limits:
+                  cpu: "250m"
+                  memory: "256Mi"
+{{- end }}

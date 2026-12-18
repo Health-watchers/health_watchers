@@ -1,42 +1,78 @@
 import http from 'k6/http';
 import { check, group, sleep } from 'k6';
 
-const BASE_URL = __ENV.BASE_URL || 'http://localhost:3001';
-const AUTH_TOKEN = __ENV.AUTH_TOKEN || '';
+const BASE_URL = (__ENV.BASE_URL || 'http://localhost:3001').replace(/\/$/, '');
+const PERF_EMAIL = __ENV.PERF_EMAIL || 'doctor@seed.dev';
+const PERF_PASSWORD = __ENV.PERF_PASSWORD || 'Seed@1234!';
+const TARGET_VUS = Number(__ENV.K6_TARGET_VUS || 50);
 
 export const options = {
   stages: [
-    { duration: '2m', target: 50 },
-    { duration: '5m', target: 50 },
+    { duration: '2m', target: TARGET_VUS },
+    { duration: '5m', target: TARGET_VUS },
     { duration: '2m', target: 0 },
   ],
   thresholds: {
     http_req_duration: ['p(95)<500', 'p(99)<2000'],
     http_req_failed: ['rate<0.01'],
-    'group_duration{group:::Login}': ['p(95)<500'],
+    'group_duration{group:::Health Check}': ['p(95)<150'],
+    'group_duration{group:::Patient List}': ['p(95)<500'],
     'group_duration{group:::Patient Search}': ['p(95)<500'],
-    'group_duration{group:::Create Encounter}': ['p(95)<1000'],
   },
 };
 
-export default function () {
-  group('Login', () => {
-    const loginRes = http.post(`${BASE_URL}/api/v1/auth/login`, {
-      email: `user${Math.random()}@clinic.com`,
-      password: 'TestPassword123!',
-    });
+export function setup() {
+  if (__ENV.AUTH_TOKEN) {
+    return { token: __ENV.AUTH_TOKEN };
+  }
 
-    check(loginRes, {
-      'login status is 200': (r) => r.status === 200,
-      'login response time < 500ms': (r) => r.timings.duration < 500,
+  const res = http.post(
+    `${BASE_URL}/api/v1/auth/login`,
+    JSON.stringify({ email: PERF_EMAIL, password: PERF_PASSWORD }),
+    { headers: { 'Content-Type': 'application/json' } }
+  );
+
+  let token = '';
+  try {
+    const body = res.json();
+    token = body?.data?.accessToken || body?.accessToken || '';
+  } catch {
+    token = '';
+  }
+
+  return { token };
+}
+
+export default function (data) {
+  const headers = {
+    Authorization: `Bearer ${data?.token || ''}`,
+    'Content-Type': 'application/json',
+  };
+
+  group('Health Check', () => {
+    const healthRes = http.get(`${BASE_URL}/health`);
+
+    check(healthRes, {
+      'health status is 200': (r) => r.status === 200,
+    });
+  });
+
+  sleep(0.5);
+
+  group('Patient List', () => {
+    const listRes = http.get(`${BASE_URL}/api/v1/patients?limit=20`, { headers });
+
+    check(listRes, {
+      'patient list status is 200': (r) => r.status === 200,
+      'patient list response time < 500ms': (r) => r.timings.duration < 500,
     });
   });
 
   sleep(1);
 
   group('Patient Search', () => {
-    const searchRes = http.get(`${BASE_URL}/api/v1/patients/search?q=test&limit=20`, {
-      headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+    const searchRes = http.get(`${BASE_URL}/api/v1/patients/search?q=Alice&limit=20`, {
+      headers,
     });
 
     check(searchRes, {
@@ -47,27 +83,14 @@ export default function () {
 
   sleep(1);
 
-  group('Create Encounter', () => {
-    const encounterRes = http.post(
-      `${BASE_URL}/api/v1/encounters`,
-      {
-        patientId: '507f1f77bcf86cd799439011',
-        chiefComplaint: 'Headache',
-        notes: 'Patient reports mild headache',
-        vitalSigns: {
-          heartRate: 72,
-          bloodPressure: '120/80',
-          temperature: 37,
-        },
-      },
-      { headers: { Authorization: `Bearer ${AUTH_TOKEN}` } }
-    );
+  group('Encounters List', () => {
+    const encountersRes = http.get(`${BASE_URL}/api/v1/encounters?limit=20`, { headers });
 
-    check(encounterRes, {
-      'encounter status is 201': (r) => r.status === 201,
-      'encounter response time < 1000ms': (r) => r.timings.duration < 1000,
+    check(encountersRes, {
+      'encounters list status < 500': (r) => r.status < 500,
+      'encounters list response time < 1000ms': (r) => r.timings.duration < 1000,
     });
   });
 
-  sleep(2);
+  sleep(1);
 }

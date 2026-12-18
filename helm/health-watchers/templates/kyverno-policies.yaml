@@ -1,0 +1,58 @@
+{{- if .Values.kyverno.enabled }}
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-image-registries-and-tags
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: Restrict Image Registries and Disallow Latest Tag
+    policies.kyverno.io/category: Security, Supply Chain
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Rejects any container using the mutable ':latest' tag or pulling from an
+      unapproved container registry outside the Health Watchers organisation.
+spec:
+  validationFailureAction: {{ .Values.kyverno.validationFailureAction }}
+  background: true
+  rules:
+    - name: disallow-latest-tag
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - health-watchers
+                - health-watchers-*
+      validate:
+        message: "Using the mutable ':latest' image tag is forbidden. Pin images to a release tag or sha256 digest."
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"
+            =(initContainers):
+              - image: "!*:latest"
+            =(ephemeralContainers):
+              - image: "!*:latest"
+    - name: require-approved-registry
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - health-watchers
+                - health-watchers-*
+      validate:
+        message: "Images must be pulled from approved registries ({{ join ", " .Values.kyverno.allowedRegistries }})."
+        pattern:
+          spec:
+            containers:
+              - image: {{ join " | " .Values.kyverno.allowedRegistries | quote }}
+            =(initContainers):
+              - image: {{ join " | " .Values.kyverno.allowedRegistries | quote }}
+            =(ephemeralContainers):
+              - image: {{ join " | " .Values.kyverno.allowedRegistries | quote }}
+{{- end }}

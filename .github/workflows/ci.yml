@@ -80,13 +80,16 @@ jobs:
         with:
           version: '3.14.0'
 
-      - name: Helm lint
+      - name: Helm lint (staging & production values + schema validation)
         run: |
-          echo "🔍 Linting Helm chart..."
+          echo "🔍 Linting Helm chart against values.schema.json..."
           helm lint ./helm/health-watchers \
             -f helm/health-watchers/values.yaml \
             -f helm/health-watchers/values-staging.yaml
-          echo "✅ Helm lint passed"
+          helm lint ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f helm/health-watchers/values-production.yaml
+          echo "✅ Helm lint passed for staging and production"
 
       - name: Helm template validation
         run: |
@@ -317,46 +320,113 @@ jobs:
           path: scripts/translation-report.json
           retention-days: 7
 
-  # Stage 1b: Kubernetes manifest validation (parallel)
+  # Stage 1b: Kubernetes / Helm manifest validation (parallel)
   validate-k8s:
-    name: Validate Kubernetes Manifests
+    name: Validate Helm Chart & Rendered Manifests
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: '3.14.0'
 
       - name: Install kubeconform
         run: |
           curl -sL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz
           chmod +x kubeconform && sudo mv kubeconform /usr/local/bin/
 
-      - name: Validate raw manifests (offline schema check)
+      - name: Lint Helm chart (validates values.schema.json for staging & production)
         run: |
-          kubeconform -strict -summary \
-            k8s/namespace.yaml \
-            k8s/api/ \
-            k8s/web/ \
-            k8s/stellar-service/
+          helm lint ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f helm/health-watchers/values-staging.yaml
+          helm lint ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f helm/health-watchers/values-production.yaml
 
-      - name: Assert PDB files exist for all services
+      - name: Validate rendered Helm manifests with kubeconform
+        run: |
+          helm template health-watchers ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f helm/health-watchers/values-production.yaml \
+            > /tmp/rendered-prod.yaml
+          kubeconform -strict -ignore-missing-schemas -summary /tmp/rendered-prod.yaml
+
+      - name: Assert PDBs with minAvailable exist for all core services
         run: |
           for svc in api web stellar-service; do
-            if [ ! -f "k8s/${svc}/pdb.yaml" ]; then
-              echo "ERROR: missing k8s/${svc}/pdb.yaml" >&2
+            if ! grep -q "name: ${svc}-pdb" /tmp/rendered-prod.yaml; then
+              echo "ERROR: missing PodDisruptionBudget for ${svc}" >&2
               exit 1
             fi
-            echo "✓ k8s/${svc}/pdb.yaml present"
+            echo "✓ ${svc}-pdb present in rendered Helm chart"
           done
+          if ! grep -q "minAvailable:" /tmp/rendered-prod.yaml; then
+            echo "ERROR: rendered PDBs missing minAvailable" >&2
+            exit 1
+          fi
 
-      - name: Assert PDB minAvailable is set
+      - name: Assert no personal registry or :latest tags in rendered manifests
         run: |
-          for svc in api web stellar-service; do
-            if ! grep -q "minAvailable" "k8s/${svc}/pdb.yaml"; then
-              echo "ERROR: k8s/${svc}/pdb.yaml missing minAvailable" >&2
-              exit 1
-            fi
-            echo "✓ k8s/${svc}/pdb.yaml has minAvailable"
-          done
+          if grep -i "chisom92" /tmp/rendered-prod.yaml; then
+            echo "ERROR: personal registry 'chisom92' found in rendered manifests" >&2
+            exit 1
+          fi
+          if grep -E "image:.*:latest\b" /tmp/rendered-prod.yaml; then
+            echo "ERROR: mutable ':latest' image tag found in rendered manifests" >&2
+            exit 1
+          fi
+          echo "✓ All container images use approved registry and immutable tags"
+
+  # Stage 1b-2: Prometheus Alert Rules Validation & Unit Tests (#1844)
+  validate-prometheus-rules:
+    name: Validate & Test Prometheus Alert Rules
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install promtool
+        run: |
+          PROM_VERSION="2.51.2"
+          curl -sSL "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.linux-amd64.tar.gz" \
+            | tar -xz --strip-components=1 "prometheus-${PROM_VERSION}.linux-amd64/promtool"
+          chmod +x promtool && sudo mv promtool /usr/local/bin/promtool
+
+      - name: Lint Prometheus alert & recording rules
+        run: |
+          promtool check rules monitoring/recording-rules.yml monitoring/rules/*.yml
+
+      - name: Run Prometheus alert unit tests
+        run: |
+          promtool test rules monitoring/tests/alerts_test.yml
+
+      - name: Verify every alert has a runbook_url pointing to monitoring/runbooks/
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, sys
+          missing = []
+          for f in sorted(glob.glob('monitoring/rules/*.yml')):
+            txt = open(f).read()
+            blocks = re.split(r'(?m)^(\s*-\s+alert:\s+\S+)', txt)
+            for idx in range(1, len(blocks), 2):
+              name = re.search(r'alert:\s+(\S+)', blocks[idx]).group(1)
+              body = blocks[idx + 1] if idx + 1 < len(blocks) else ''
+              m = re.search(r'runbook_url:\s+[\'"]?([^\'"\n]+)[\'"]?', body)
+              if not m or 'monitoring/runbooks/' not in m.group(1):
+                missing.append(f'{f}:{name}')
+              else:
+                fn = m.group(1).split('monitoring/runbooks/')[-1].strip()
+                if not os.path.isfile(os.path.join('monitoring/runbooks', fn)):
+                  missing.append(f'{f}:{name} (missing file monitoring/runbooks/{fn})')
+          if missing:
+            print('Alerts missing valid runbook_url:', missing, file=sys.stderr)
+            sys.exit(1)
+          print('✓ All Prometheus alerts have valid runbook_url annotations')
+          PY
 
   # Stage 1c: Mobile App Quality Checks (parallel)
   mobile-checks:
@@ -1081,12 +1151,12 @@ jobs:
           chmod 600 ~/.kube/config
         continue-on-error: true
 
-      - name: Validate Kubernetes manifests
+      - name: Validate Helm chart for production
         run: |
-          curl -sL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz
-          chmod +x kubeconform && sudo mv kubeconform /usr/local/bin/
-          kubeconform -strict -summary k8s/namespace.yaml k8s/api/ k8s/web/ k8s/stellar-service/
-          echo "✅ Kubernetes manifests validated"
+          helm lint ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f helm/health-watchers/values-production.yaml
+          echo "✅ Helm production chart validated"
 
       - name: Deploy to production with Helm
         env:

@@ -31,7 +31,7 @@ spec:
                   app.kubernetes.io/name: health-watchers-api
       verifyImages:
         - imageReferences:
-            - "ghcr.io/*/health-watchers-api*"
+            - "ghcr.io/health-watchers/health-watchers-api*"
           attestors:
             - count: 1
               entries:
@@ -55,7 +55,7 @@ spec:
                   app.kubernetes.io/name: health-watchers-web
       verifyImages:
         - imageReferences:
-            - "ghcr.io/*/health-watchers-web*"
+            - "ghcr.io/health-watchers/health-watchers-web*"
           attestors:
             - count: 1
               entries:
@@ -79,7 +79,7 @@ spec:
                   app.kubernetes.io/name: health-watchers-stellar-service
       verifyImages:
         - imageReferences:
-            - "ghcr.io/*/health-watchers-stellar-service*"
+            - "ghcr.io/health-watchers/health-watchers-stellar-service*"
           attestors:
             - count: 1
               entries:
@@ -119,7 +119,7 @@ spec:
                 - health-watchers-*
       verifyImages:
         - imageReferences:
-            - "ghcr.io/*/health-watchers-*"
+            - "ghcr.io/health-watchers/health-watchers-*"
           attestations:
             - predicateType: https://spdx.dev/Document
               attestors:

@@ -12,14 +12,14 @@ keywords:
   - blockchain
   - medical-records
   - kubernetes
-home: https://github.com/Chisom92/health_watchers
+home: https://github.com/Health-watchers/health_watchers
 sources:
-  - https://github.com/Chisom92/health_watchers
+  - https://github.com/Health-watchers/health_watchers
 maintainers:
   - name: Health Watchers Team
-    url: https://github.com/Chisom92/health_watchers
+    url: https://github.com/Health-watchers/health_watchers
     email: team@health-watchers.app
-icon: https://raw.githubusercontent.com/Chisom92/health_watchers/main/apps/web/public/logo.svg
+icon: https://raw.githubusercontent.com/Health-watchers/health_watchers/main/apps/web/public/logo.svg
 dependencies: []
 annotations:
   category: HealthCare

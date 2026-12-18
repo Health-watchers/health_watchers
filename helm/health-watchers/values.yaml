@@ -5,8 +5,8 @@
 
 # Global settings
 global:
-  imageRegistry: "ghcr.io/chisom92"
-  imagePullPolicy: Always
+  imageRegistry: "ghcr.io/health-watchers"
+  imagePullPolicy: IfNotPresent
   namespace: health-watchers
 
 # ── API Service ───────────────────────────────────────────────────────────────
@@ -14,7 +14,7 @@ api:
   enabled: true
   image:
     repository: health-watchers-api
-    tag: "latest"
+    tag: "2.0.0"
   replicaCount: 2
   resources:
     requests:
@@ -122,7 +122,7 @@ web:
   enabled: true
   image:
     repository: health-watchers-web
-    tag: "latest"
+    tag: "2.0.0"
   replicaCount: 2
   resources:
     requests:
@@ -167,7 +167,7 @@ stellarService:
   enabled: true
   image:
     repository: health-watchers-stellar-service
-    tag: "latest"
+    tag: "2.0.0"
   replicaCount: 2
   resources:
     requests:
@@ -318,3 +318,61 @@ limitRange:
       storage: "50Gi"
     min:
       storage: "1Gi"
+
+# ── RBAC & ServiceAccounts ────────────────────────────────────────────────────
+rbac:
+  enabled: false
+
+# ── Backup & Disaster-Recovery CronJobs ───────────────────────────────────────
+backup:
+  enabled: false
+  serviceAccountName: health-watchers-api
+  secretName: health-watchers-backup-secrets
+  config:
+    AWS_REGION: "us-east-1"
+    S3_PREFIX: "mongodb"
+    FULL_BACKUP_HOUR: "02"
+    BACKUP_RETENTION_DAYS: "35"
+    DAILY_KEEP: "7"
+    WEEKLY_KEEP: "4"
+    MONTHLY_KEEP: "12"
+    GLACIER_AFTER_DAYS: "30"
+    DR_TEST_SCOPE: "monthly"
+    PUSHGATEWAY_URL: "http://pushgateway.monitoring:9091"
+    BACKUP_METRIC_NAME: "backup_last_success_timestamp_seconds"
+    BACKUP_METRIC_JOB: "mongodb_backup"
+    MONGODB_TOOLS_DIR: "/usr/local/bin"
+  schedules:
+    full: "10 2 * * *"
+    incremental: "20 * * * *"
+    drDrill: "0 3 1 * *"
+    costReport: "0 6 * * 1"
+
+# ── cert-manager ClusterIssuer (optional; requires cert-manager CRDs) ─────────
+certManager:
+  enabled: false
+  acmeEmail: "ops@health-watchers.app"
+  issuerName: "letsencrypt-prod"
+  acmeServer: "https://acme-v02.api.letsencrypt.org/directory"
+  ingressClass: "nginx"
+
+# ── PrometheusRule CRD (renders monitoring/rules/*.yml via --set-file) ────────
+monitoring:
+  prometheusRules:
+    enabled: false
+    additionalLabels: {}
+    # Pass rule files from monitoring/rules/*.yml via:
+    #   --set-file monitoring.prometheusRules.ruleFiles.backup=monitoring/rules/backup.yml
+    ruleFiles: {}
+    extraGroups: []
+
+# ── Kyverno Admission Policies (optional; requires Kyverno CRDs) ──────────────
+kyverno:
+  enabled: false
+  validationFailureAction: Enforce
+  allowedRegistries:
+    - "ghcr.io/health-watchers/*"
+    - "docker.io/library/redis:*"
+    - "redis:*"
+    - "docker.io/library/mongo:*"
+    - "mongo:*"

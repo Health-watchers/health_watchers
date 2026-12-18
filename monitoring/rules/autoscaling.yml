@@ -1,0 +1,72 @@
+groups:
+  - name: autoscaling.rules
+    interval: 30s
+    rules:
+      # Alert when CPU utilization is high (scaling threshold)
+      - alert: HighCPUUtilization
+        expr: |
+          (sum(rate(container_cpu_usage_seconds_total{pod=~"api-.*"}[5m])) by (pod)
+          / sum(container_spec_cpu_quota{pod=~"api-.*"}) by (pod)) * 100 > 70
+        for: 2m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: 'High CPU utilization on API pod {{ $labels.pod }}'
+          description: 'CPU utilization is {{ $value | humanize }}% (threshold: 70%)'
+          runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/AUTOSCALING.md'
+
+      # Alert when memory utilization is high
+      - alert: HighMemoryUtilization
+        expr: |
+          (container_memory_working_set_bytes{pod=~"api-.*"}
+          / container_spec_memory_limit_bytes{pod=~"api-.*"}) * 100 > 80
+        for: 2m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: 'High memory utilization on API pod {{ $labels.pod }}'
+          description: 'Memory utilization is {{ $value | humanize }}% (threshold: 80%)'
+          runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/AUTOSCALING.md'
+
+      # Alert when HPA is at max replicas
+      - alert: HPAAtMaxReplicas
+        expr: |
+          kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="api-hpa"}
+          ==
+          kube_horizontalpodautoscaler_spec_max_replicas{horizontalpodautoscaler="api-hpa"}
+        for: 5m
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: 'API HPA is at maximum replicas'
+          description: 'API service is running at max replicas ({{ $value }}). Consider increasing maxReplicas.'
+          runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/AUTOSCALING.md'
+
+      # Alert when HPA scaling is failing
+      - alert: HPAScalingFailure
+        expr: |
+          kube_horizontalpodautoscaler_status_condition{condition="ScalingLimited",horizontalpodautoscaler="api-hpa",status="true"} == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: 'API HPA scaling is limited'
+          description: 'API HPA is hitting scaling limits. Check metrics and policies.'
+          runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/AUTOSCALING.md'
+
+      # Track scaling events
+      - alert: FrequentScalingEvents
+        expr: |
+          rate(kube_horizontalpodautoscaler_status_current_replicas[10m]) > 0.5
+        for: 15m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: 'Frequent scaling events detected on API'
+          description: 'HPA is scaling more than expected. Review scaling policies and metrics.'
+          runbook_url: 'https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/AUTOSCALING.md'

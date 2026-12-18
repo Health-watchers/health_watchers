@@ -1,0 +1,18 @@
+{{- if .Values.certManager.enabled }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.certManager.issuerName }}
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+spec:
+  acme:
+    email: {{ .Values.certManager.acmeEmail }}
+    server: {{ .Values.certManager.acmeServer }}
+    privateKeySecretRef:
+      name: {{ .Values.certManager.issuerName }}-account-key
+    solvers:
+      - http01:
+          ingress:
+            class: {{ .Values.certManager.ingressClass }}
+{{- end }}

@@ -37,8 +37,12 @@ app: {{ .component }}
 {{- end }}
 
 {{/*
-Image reference helper: registry/repository:tag
+Image reference helper: registry/repository:tag or registry/repository@sha256:...
 */}}
 {{- define "health-watchers.image" -}}
+{{- if hasPrefix "sha256:" .tag -}}
+{{- printf "%s/%s@%s" .registry .repository .tag }}
+{{- else -}}
 {{- printf "%s/%s:%s" .registry .repository .tag }}
+{{- end -}}
 {{- end }}

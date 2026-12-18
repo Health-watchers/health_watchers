@@ -647,3 +647,41 @@ kubectl get pod <pod-name> -n health-watchers -o yaml | grep -A 5 resources
 - [Helm Documentation](https://helm.sh/docs/)
 - [Kubernetes Documentation](https://kubernetes.io/docs/)
 - [Kubernetes Best Practices](https://kubernetes.io/docs/concepts/configuration/overview/)
+
+
+---
+
+## Single Source of Truth & Values Schema Validation
+
+Helm (`helm/health-watchers/`) is the **single source of truth** for all Kubernetes deployments (staging, production, and PR previews). Raw application manifests previously duplicated in `k8s/` have been retired.
+
+### Values Schema Validation (`values.schema.json`)
+
+Every `helm lint`, `helm template`, and `helm upgrade --install` validates values against `helm/health-watchers/values.schema.json`:
+- `global.imageRegistry` must point to an approved organisation registry (e.g. `ghcr.io/health-watchers`) — personal namespaces are rejected.
+- `*.image.tag` must be an immutable release tag, git SHA, or `sha256:...` digest — `:latest` is rejected at install time.
+
+### Optional Chart Components (Migrated from `k8s/`)
+
+| Feature | Values Flag | Notes |
+| --- | --- | --- |
+| Backup & DR CronJobs | `backup.enabled: true` | Renders full, incremental, DR drill, and cost-report CronJobs using pinned API image |
+| RBAC & ServiceAccounts | `rbac.enabled: true` | Least-privilege ServiceAccounts (`automountServiceAccountToken: false`) and RoleBinding |
+| cert-manager ClusterIssuer | `certManager.enabled: true` | Requires cert-manager CRDs installed in the cluster |
+| Kyverno Policies | `kyverno.enabled: true` | Or apply cluster-wide via `k8s/kyverno-policies/` |
+| PrometheusRule CRDs | `monitoring.prometheusRules.enabled: true` | Renders alert rules directly from `monitoring/rules/*.yml` |
+
+### Rendering Prometheus Alert Rules into `PrometheusRule` CRDs
+
+Alert rules live solely in `monitoring/rules/*.yml`. Pass them into Helm without duplicating files:
+
+```bash
+helm upgrade --install health-watchers ./helm/health-watchers \
+  -f helm/health-watchers/values.yaml \
+  -f helm/health-watchers/values-production.yaml \
+  --set monitoring.prometheusRules.enabled=true \
+  $(for f in monitoring/rules/*.yml; do
+      key=$(basename "$f" .yml | tr '-' '_')
+      echo "--set-file monitoring.prometheusRules.ruleFiles.${key}=${f}"
+    done)
+```

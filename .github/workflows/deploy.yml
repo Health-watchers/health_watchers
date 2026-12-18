@@ -12,7 +12,7 @@ on:
           - staging
           - production
       version:
-        description: 'Version/Tag to deploy (leave empty for latest)'
+        description: 'Immutable image tag or digest to deploy (defaults to commit SHA; :latest is rejected)'
         required: false
         type: string
 
@@ -49,26 +49,33 @@ jobs:
         run: |
           VERSION="${{ github.event.inputs.version }}"
           if [ -z "$VERSION" ]; then
-            TAG="latest"
+            TAG="${{ github.sha }}"
           else
             TAG="$VERSION"
           fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "Using image tag: $TAG"
-
-      - name: Validate Kubernetes manifests
-        run: |
-          echo "🔍 Validating Kubernetes manifests..."
-
-          # Install kubeconform if not available
-          if ! command -v kubeconform &> /dev/null; then
-            curl -sL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz
-            sudo mv kubeconform /usr/local/bin/
+          if [ "$TAG" = "latest" ]; then
+            echo "❌ Deploying mutable ':latest' tag is forbidden. Supply a release tag, commit SHA, or sha256 digest."
+            exit 1
           fi
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "Using immutable image tag: $TAG"
 
-          # Validate all manifests
-          kubeconform -strict -summary k8s/ || exit 1
-          echo "✅ Kubernetes manifests validated"
+      - name: Setup Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: '3.14.0'
+
+      - name: Validate Helm chart
+        run: |
+          ENV="${{ steps.validate.outputs.environment }}"
+          echo "🔍 Linting Helm chart for ${ENV}..."
+          helm lint ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f "helm/health-watchers/values-${ENV}.yaml" \
+            --set api.image.tag="${{ steps.set-tag.outputs.tag }}" \
+            --set web.image.tag="${{ steps.set-tag.outputs.tag }}" \
+            --set stellarService.image.tag="${{ steps.set-tag.outputs.tag }}"
+          echo "✅ Helm chart validated"
 
   deploy-staging:
     name: Deploy to Staging
@@ -96,27 +103,30 @@ jobs:
           kubectl cluster-info || exit 1
           echo "✅ Connected to staging cluster"
 
-      - name: Update image in Kubernetes
-        run: |
-          echo "🐳 Updating Docker images in staging..."
+      - name: Setup Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: '3.14.0'
 
-          REGISTRY="ghcr.io"
-          REPO="${{ github.repository }}"
+      - name: Deploy staging release via Helm
+        run: |
+          echo "🚀 Deploying to staging via Helm..."
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           TAG="${{ needs.validate-deployment.outputs.image_tag }}"
 
-          kubectl set image deployment/api \
-            api=$REGISTRY/$REPO/health-watchers-api:$TAG \
-            -n health-watchers --record
+          helm upgrade --install health-watchers ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f helm/health-watchers/values-staging.yaml \
+            --namespace health-watchers-staging \
+            --create-namespace \
+            --atomic \
+            --timeout 5m \
+            --set global.imageRegistry="ghcr.io/${OWNER_LOWER}" \
+            --set api.image.tag="${TAG}" \
+            --set web.image.tag="${TAG}" \
+            --set stellarService.image.tag="${TAG}"
 
-          kubectl set image deployment/stellar-service \
-            stellar-service=$REGISTRY/$REPO/health-watchers-stellar-service:$TAG \
-            -n health-watchers --record
-
-          kubectl set image deployment/web \
-            web=$REGISTRY/$REPO/health-watchers-web:$TAG \
-            -n health-watchers --record
-
-          echo "✅ Images updated"
+          echo "✅ Staging Helm release updated"
 
       - name: Wait for rollout
         run: |
@@ -198,28 +208,30 @@ jobs:
 
           echo "✅ Backup created"
 
-      - name: Update image in Kubernetes
-        run: |
-          echo "🐳 Updating Docker images in production..."
+      - name: Setup Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: '3.14.0'
 
-          REGISTRY="ghcr.io"
-          REPO="${{ github.repository }}"
+      - name: Deploy production release via Helm
+        run: |
+          echo "🚀 Deploying to production via Helm..."
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           TAG="${{ needs.validate-deployment.outputs.image_tag }}"
 
-          # Use blue-green deployment strategy
-          kubectl set image deployment/api \
-            api=$REGISTRY/$REPO/health-watchers-api:$TAG \
-            -n health-watchers --record
+          helm upgrade --install health-watchers ./helm/health-watchers \
+            -f helm/health-watchers/values.yaml \
+            -f helm/health-watchers/values-production.yaml \
+            --namespace health-watchers \
+            --create-namespace \
+            --atomic \
+            --timeout 10m \
+            --set global.imageRegistry="ghcr.io/${OWNER_LOWER}" \
+            --set api.image.tag="${TAG}" \
+            --set web.image.tag="${TAG}" \
+            --set stellarService.image.tag="${TAG}"
 
-          kubectl set image deployment/stellar-service \
-            stellar-service=$REGISTRY/$REPO/health-watchers-stellar-service:$TAG \
-            -n health-watchers --record
-
-          kubectl set image deployment/web \
-            web=$REGISTRY/$REPO/health-watchers-web:$TAG \
-            -n health-watchers --record
-
-          echo "✅ Images updated"
+          echo "✅ Production Helm release updated"
 
       - name: Wait for rollout
         run: |

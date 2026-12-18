@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: compliant-api-pod
+  namespace: health-watchers
+spec:
+  containers:
+    - name: api
+      image: ghcr.io/health-watchers/health-watchers-api:2.0.0
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: latest-tag-pod
+  namespace: health-watchers
+spec:
+  containers:
+    - name: api
+      image: ghcr.io/health-watchers/health-watchers-api:latest
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: personal-registry-pod
+  namespace: health-watchers
+spec:
+  containers:
+    - name: api
+      image: ghcr.io/untrusted-user/health-watchers-api:2.0.0

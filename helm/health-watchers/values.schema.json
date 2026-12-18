@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Health Watchers Helm Chart Values",
+  "type": "object",
+  "required": ["global", "api", "web", "stellarService", "ingress", "secrets"],
+  "properties": {
+    "global": {
+      "type": "object",
+      "required": ["imageRegistry", "imagePullPolicy", "namespace"],
+      "properties": {
+        "imageRegistry": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9.-]+/[a-z0-9._-]+$",
+          "not": {
+            "pattern": "[cC][hH][iI][sS][oO][mM]92"
+          },
+          "description": "Container image registry and org namespace (e.g. ghcr.io/health-watchers). Personal namespaces are disallowed."
+        },
+        "imagePullPolicy": {
+          "type": "string",
+          "enum": ["Always", "IfNotPresent", "Never"]
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        }
+      }
+    },
+    "api": {
+      "$ref": "#/definitions/serviceConfig"
+    },
+    "web": {
+      "$ref": "#/definitions/serviceConfig"
+    },
+    "stellarService": {
+      "$ref": "#/definitions/serviceConfig"
+    },
+    "ingress": {
+      "type": "object",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "host": { "type": "string", "minLength": 1 },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "secretName": { "type": "string" },
+            "certManagerIssuer": { "type": "string" }
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "required": ["useExternalSecrets"],
+      "properties": {
+        "useExternalSecrets": { "type": "boolean" },
+        "externalSecretStore": { "type": "string" },
+        "externalSecretRefreshInterval": { "type": "string" }
+      }
+    },
+    "redis": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": {
+          "$ref": "#/definitions/imageConfig"
+        }
+      }
+    },
+    "networkPolicies": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "resourceQuota": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "limitRange": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "serviceAccountName": { "type": "string" },
+        "secretName": { "type": "string" }
+      }
+    },
+    "certManager": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "acmeEmail": { "type": "string" },
+        "issuerName": { "type": "string" }
+      }
+    },
+    "monitoring": {
+      "type": "object",
+      "properties": {
+        "prometheusRules": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "additionalLabels": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "ruleFiles": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "extraGroups": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
+    "kyverno": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "validationFailureAction": {
+          "type": "string",
+          "enum": ["Enforce", "Audit"]
+        },
+        "allowedRegistries": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "imageConfig": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "pattern": "[cC][hH][iI][sS][oO][mM]92"
+          }
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "const": "latest"
+          },
+          "description": "Immutable release tag, git SHA, or sha256 digest. Mutable ':latest' tags are forbidden."
+        }
+      }
+    },
+    "serviceConfig": {
+      "type": "object",
+      "required": ["enabled", "image", "replicaCount"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/imageConfig" },
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hpa": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "minReplicas": { "type": "integer", "minimum": 1 },
+            "maxReplicas": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "pdb": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "minAvailable": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    }
+  }
+}

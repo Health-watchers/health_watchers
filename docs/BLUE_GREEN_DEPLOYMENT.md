@@ -49,7 +49,7 @@ want the option to fall back to plain rolling updates.
 
 ```bash
 # Deploy a new image to the inactive slot and switch traffic to it
-./ops/blue-green-deployment.sh api ghcr.io/chisom92/health-watchers-api:v2.1 health-watchers
+./ops/blue-green-deployment.sh api ghcr.io/health-watchers/health-watchers-api:v2.1 health-watchers
 ```
 
 Flow:

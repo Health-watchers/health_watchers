@@ -1,0 +1,76 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-image-registries-and-tags
+  annotations:
+    policies.kyverno.io/title: Restrict Image Registries and Disallow Latest Tag
+    policies.kyverno.io/category: Security, Supply Chain
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Enforces container supply-chain hygiene in all health-watchers namespaces:
+      rejects mutable ':latest' tags, untagged images, and images from personal
+      or unapproved registries outside ghcr.io/health-watchers/*.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-image-tag-or-digest
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - health-watchers
+                - health-watchers-*
+      validate:
+        message: "An explicit image tag or sha256 digest is required for every container."
+        pattern:
+          spec:
+            containers:
+              - image: "*:* | *@sha256:*"
+            =(initContainers):
+              - image: "*:* | *@sha256:*"
+            =(ephemeralContainers):
+              - image: "*:* | *@sha256:*"
+
+    - name: disallow-latest-tag
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - health-watchers
+                - health-watchers-*
+      validate:
+        message: "Using the mutable ':latest' image tag is forbidden. Pin images to a release tag or sha256 digest."
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"
+            =(initContainers):
+              - image: "!*:latest"
+            =(ephemeralContainers):
+              - image: "!*:latest"
+
+    - name: require-approved-registry
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - health-watchers
+                - health-watchers-*
+      validate:
+        message: "Images must come from an approved registry (ghcr.io/health-watchers/* or official redis/mongo images). Personal namespaces are rejected."
+        pattern:
+          spec:
+            containers:
+              - image: "ghcr.io/health-watchers/* | docker.io/library/redis:* | redis:* | docker.io/library/mongo:* | mongo:*"
+            =(initContainers):
+              - image: "ghcr.io/health-watchers/* | docker.io/library/redis:* | redis:* | docker.io/library/mongo:* | mongo:*"
+            =(ephemeralContainers):
+              - image: "ghcr.io/health-watchers/* | docker.io/library/redis:* | redis:* | docker.io/library/mongo:* | mongo:*"

@@ -81,7 +81,7 @@ Global configuration applicable to all services:
 
 ```yaml
 global:
-  imageRegistry: ghcr.io/chisom92  # Container registry
+  imageRegistry: ghcr.io/health-watchers  # Container registry
   imagePullPolicy: Always           # Image pull policy
   namespace: health-watchers        # Kubernetes namespace
 ```
@@ -553,7 +553,7 @@ For issues or questions:
 1. Check Kubernetes events: `kubectl describe pod <name>`
 2. Review application logs: `kubectl logs <name>`
 3. Validate manifests: `helm template`
-4. Check GitHub issues: https://github.com/Chisom92/health_watchers/issues
+4. Check GitHub issues: https://github.com/Health-watchers/health_watchers/issues
 
 ## License
 
@@ -563,4 +563,4 @@ MIT License - see LICENSE file for details
 
 - [Helm Documentation](https://helm.sh/docs/)
 - [Kubernetes Documentation](https://kubernetes.io/docs/)
-- [Health Watchers GitHub](https://github.com/Chisom92/health_watchers)
+- [Health Watchers GitHub](https://github.com/Health-watchers/health_watchers)
