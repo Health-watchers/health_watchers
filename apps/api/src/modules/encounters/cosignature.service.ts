@@ -91,19 +91,33 @@ export class CoSignatureService {
 
   /** Approve co-signature — notifies the requesting doctor */
   static async approveCoSignature(encounterId: string, doctorId: string, notes?: string) {
-    const encounter = await EncounterModel.findById(encounterId);
-    if (!encounter) throw new Error('Encounter not found');
-    if (!(encounter as any).requiresCoSignature)
-      throw new Error('This encounter does not require co-signature');
-    if ((encounter as any).coSignatureStatus !== 'pending')
-      throw new Error('This encounter has already been co-signed');
+    // Atomically transition from pending -> approved so concurrent approvals
+    // cannot emit duplicate notifications or socket events.
+    const encounter = await EncounterModel.findOneAndUpdate(
+      {
+        _id: encounterId,
+        requiresCoSignature: true,
+        coSignatureStatus: 'pending',
+      },
+      {
+        $set: {
+          coSignedBy: new Types.ObjectId(doctorId),
+          coSignedAt: new Date(),
+          ...(notes !== undefined ? { coSignatureNotes: notes } : {}),
+          coSignatureStatus: 'approved',
+          status: 'closed',
+        },
+      },
+      { new: true }
+    );
 
-    encounter.coSignedBy = new Types.ObjectId(doctorId);
-    encounter.coSignedAt = new Date();
-    encounter.coSignatureNotes = notes;
-    (encounter as any).coSignatureStatus = 'approved';
-    encounter.status = 'closed';
-    await encounter.save();
+    if (!encounter) {
+      const existing = await EncounterModel.findById(encounterId);
+      if (!existing) throw new Error('Encounter not found');
+      if (!(existing as any).requiresCoSignature)
+        throw new Error('This encounter does not require co-signature');
+      throw new Error('This encounter has already been co-signed');
+    }
 
     const requestingDoctorId = String(
       (encounter as any).coSignatureRequestedBy ?? encounter.attendingDoctorId
@@ -130,20 +144,33 @@ export class CoSignatureService {
 
   /** Reject co-signature — notifies the requesting doctor */
   static async rejectCoSignature(encounterId: string, doctorId: string, notes: string) {
-    const encounter = await EncounterModel.findById(encounterId);
-    if (!encounter) throw new Error('Encounter not found');
-    if (!(encounter as any).requiresCoSignature)
-      throw new Error('This encounter does not require co-signature');
-    if ((encounter as any).coSignatureStatus !== 'pending')
-      throw new Error('This encounter has already been co-signed');
     if (!notes) throw new Error('Rejection notes are required');
 
-    encounter.coSignedBy = new Types.ObjectId(doctorId);
-    encounter.coSignedAt = new Date();
-    encounter.coSignatureNotes = notes;
-    (encounter as any).coSignatureStatus = 'rejected';
-    encounter.status = 'open';
-    await encounter.save();
+    const encounter = await EncounterModel.findOneAndUpdate(
+      {
+        _id: encounterId,
+        requiresCoSignature: true,
+        coSignatureStatus: 'pending',
+      },
+      {
+        $set: {
+          coSignedBy: new Types.ObjectId(doctorId),
+          coSignedAt: new Date(),
+          coSignatureNotes: notes,
+          coSignatureStatus: 'rejected',
+          status: 'open',
+        },
+      },
+      { new: true }
+    );
+
+    if (!encounter) {
+      const existing = await EncounterModel.findById(encounterId);
+      if (!existing) throw new Error('Encounter not found');
+      if (!(existing as any).requiresCoSignature)
+        throw new Error('This encounter does not require co-signature');
+      throw new Error('This encounter has already been co-signed');
+    }
 
     const requestingDoctorId = String(
       (encounter as any).coSignatureRequestedBy ?? encounter.attendingDoctorId
