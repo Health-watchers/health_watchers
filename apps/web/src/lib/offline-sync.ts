@@ -1,5 +1,8 @@
 // Offline form submission and sync utility
 import React from 'react';
+import { clearConflicts } from './pwa/conflict-resolution';
+
+const OFFLINE_PHI_CACHE_NAMES = ['clinical-data-cache-v1', 'api-cache-v1'] as const;
 
 interface PendingForm {
   id: string;
@@ -88,6 +91,7 @@ export class OfflineSync {
   }
 
   static async clearAllPendingForms() {
+    if (typeof indexedDB === 'undefined') return;
     if (!this.db) await this.init();
 
     return new Promise<void>((resolve, reject) => {
@@ -99,6 +103,46 @@ export class OfflineSync {
       request.onsuccess = () => resolve();
     });
   }
+}
+
+/**
+ * Clear every client-side offline store that may hold PHI:
+ * - IndexedDB pending form queue (`HealthWatchers`)
+ * - Encrypted IndexedDB sync conflicts (`HealthWatchersConflicts`) + in-memory WebCrypto key
+ * - Legacy `localStorage['_conflicts']` key (if present from older versions)
+ * - Service Worker clinical/API Cache Storage entries
+ *
+ * Safe to invoke during logout and HIPAA idle timeout in any environment (browser, SSR, tests).
+ */
+export async function clearAllOfflineStores(): Promise<void> {
+  const tasks: Promise<unknown>[] = [
+    OfflineSync.clearAllPendingForms().catch(() => {}),
+    clearConflicts().catch(() => {}),
+  ];
+
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem('_conflicts');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  if (typeof caches !== 'undefined') {
+    for (const cacheName of OFFLINE_PHI_CACHE_NAMES) {
+      tasks.push(caches.delete(cacheName).catch(() => {}));
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    try {
+      navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_OFFLINE_CACHES' });
+    } catch {
+      // ignore service worker messaging errors
+    }
+  }
+
+  await Promise.allSettled(tasks);
 }
 
 // Hook for monitoring offline status

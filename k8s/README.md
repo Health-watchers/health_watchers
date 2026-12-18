@@ -8,8 +8,8 @@ This directory contains Kubernetes manifests and a Helm chart for deploying Heal
 k8s/
 ├── namespace.yaml              # Namespace: health-watchers
 ├── configmap.yaml              # Non-secret environment config
-├── secrets.yaml                # Kubernetes Secrets (placeholder values)
-├── external-secrets.yaml       # External Secrets Operator integration
+├── external-secrets.yaml       # External Secrets Operator integration (AWS Secrets Manager)
+├── external-secrets-enhanced.yaml # Enhanced ESO setup with RBAC and NetworkPolicy
 ├── ingress.yaml                # Ingress with TLS (cert-manager)
 ├── network-policies.yaml       # NetworkPolicy resources (default-deny + per-service rules)
 ├── service-accounts.yaml       # Per-component ServiceAccounts + least-privilege RBAC
@@ -51,16 +51,18 @@ helm/health-watchers/           # Helm chart (see helm/README.md)
 
 ## Quick Start (Raw Manifests)
 
-### 1. Configure Secrets
+### 1. Configure Secrets (External Secrets Operator)
 
-Edit `k8s/secrets.yaml` and replace all `<base64-encoded-*>` placeholders:
+Health Watchers does **not** commit plain `kind: Secret` manifests to Git. All Kubernetes secrets are synced from AWS Secrets Manager (or another External Secrets Operator provider) via `k8s/external-secrets.yaml` (or `k8s/external-secrets-enhanced.yaml` for RBAC + NetworkPolicy):
+
+1. Populate the required keys in AWS Secrets Manager under `health-watchers/<env>`.
+2. Verify that all secret keys required by `apps/api/src/config/env.ts` are mapped in the ExternalSecret manifest:
 
 ```bash
-# Encode a value
-echo -n "your-mongo-uri" | base64
+node scripts/k8s/sync-external-secrets.mjs --check
 ```
 
-> **Never commit real secret values to git.** For production, use the External Secrets Operator instead (see `k8s/external-secrets.yaml`).
+> **Never commit plain Kubernetes `Secret` manifests with `data:` or `stringData:` values.** Gitleaks blocks them in CI.
 
 ### 2. Update Domain
 
@@ -76,9 +78,9 @@ Replace `latest` image tags in each deployment with specific version tags for pr
 # Create namespace first
 kubectl apply -f k8s/namespace.yaml
 
-# Apply config and secrets
+# Apply config and ExternalSecrets
 kubectl apply -f k8s/configmap.yaml
-kubectl apply -f k8s/secrets.yaml
+kubectl apply -f k8s/external-secrets.yaml
 
 # Storage, RBAC and the data tier
 kubectl apply -f k8s/service-accounts.yaml

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import LanguageSwitcher from './LanguageSwitcher';
+import { clearAllOfflineStores } from '@/lib/offline-sync';
 import type { Locale } from '../../i18n.config';
 
 interface NavLink {
@@ -31,10 +32,15 @@ const NavbarClient = ({ links, locale }: { links: NavLink[]; locale: Locale }) =
   }, []);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'include',
-    });
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } catch {
+      // ignore
+    }
+    await clearAllOfflineStores();
     setIsLoggedIn(false);
     router.push('/login');
   };

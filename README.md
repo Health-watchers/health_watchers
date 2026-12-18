@@ -61,7 +61,7 @@ reloads and new sessions. If no preference is stored, the app follows your OS se
 
 ### Quick Start with Docker Compose Profiles
 
-We've consolidated all Docker Compose configurations into a single file with profiles. Choose what you need:
+All local development and infrastructure services are consolidated into a single [`docker-compose.yml`](docker-compose.yml) using Docker Compose profiles, with [`docker-compose.prod.yml`](docker-compose.prod.yml) as an optional production override layer.
 
 #### Development Environment (Recommended)
 
@@ -73,36 +73,25 @@ cd health_watchers
 # 2. Copy environment configuration
 cp .env.example .env
 
-# 3. Start development services using docker-compose.dev.yml
-# Includes: MongoDB, Redis, API, Web
-docker compose -f docker-compose.dev.yml up -d
+# 3. Start core development services (MongoDB, Redis, API, Web, Stellar service, Jaeger)
+docker compose --profile core up -d
 
 # 4. Access the application
-# Web UI: http://localhost:3000
-# API: http://localhost:3001
-# MongoDB: localhost:27017
-# Redis: localhost:6379
+# Web UI:    http://localhost:3000
+# API:       http://localhost:3001  (health: http://localhost:3001/health)
+# Jaeger UI: http://localhost:16686
+# MongoDB:   localhost:27017
+# Redis:     localhost:6379
 ```
 
 **Why Redis in Development?**
 
-Redis is now required in the development environment for:
+Redis is required in the development environment for:
 - Rate limiting (prevents abuse, tracks API usage)
 - Session caching (faster authentication)
 - Idempotency keys (prevents duplicate payments)
 
-Without Redis, some features will fail. The dev environment mirrors production more closely.
-
-#### Core Services Only
-
-```bash
-# Start core + Jaeger for distributed tracing
-docker compose --profile core up -d
-
-# Web UI: http://localhost:3000
-# API: http://localhost:3001
-# Jaeger UI: http://localhost:16686
-```
+Without Redis, some features will fail. The `core` profile starts MongoDB and Redis automatically so local development mirrors production.
 
 #### With Development Tools
 
@@ -387,12 +376,14 @@ npm run test:watch
 
 ### Docker Production Deployment
 
+Use `docker-compose.prod.yml` as an override on top of `docker-compose.yml`:
+
 ```bash
 # Build production images
-docker-compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core build
 
-# Start production services
-docker-compose -f docker-compose.prod.yml up -d
+# Start production services (ensure all production secrets are set in .env)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core up -d
 ```
 
 ### Manual Production Deployment

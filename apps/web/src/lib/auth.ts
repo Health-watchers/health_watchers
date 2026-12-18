@@ -5,6 +5,7 @@
  * API routes (/api/auth/*). These helpers work with those cookies via
  * `credentials: 'include'`.
  */
+import { clearAllOfflineStores } from './offline-sync';
 
 export async function refreshAccessToken(): Promise<boolean> {
   try {
@@ -27,6 +28,7 @@ export async function logout(): Promise<void> {
   } catch {
     // ignore
   }
+  await clearAllOfflineStores();
 }
 
 /**

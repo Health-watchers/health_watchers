@@ -117,7 +117,8 @@ services:
     container_name: health-watchers-web
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     environment:
       NODE_ENV: development
       NEXT_PUBLIC_API_URL: http://localhost:3001
@@ -125,6 +126,12 @@ services:
       NEXT_TELEMETRY_DISABLED: 1
     ports:
       - '3000:3000'
+    healthcheck:
+      test: ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://localhost:3000']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
     volumes:
       - ./apps/web:/app/apps/web
       - /app/node_modules

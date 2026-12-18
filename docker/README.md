@@ -1,10 +1,37 @@
-# Docker Build Optimization
+# Docker & Compose Configuration
 
-Complements the existing `scripts/docker-build.sh` and
-`docs/DOCKER_OPTIMIZATION.md` with CI-focused tooling for faster,
-smaller, and cleaner Docker builds.
+Complements the root [`docker-compose.yml`](../docker-compose.yml),
+`scripts/docker-build.sh`, and `docs/DOCKER_OPTIMIZATION.md` with unified
+Compose profiles and CI-focused build tooling for faster, smaller, and
+cleaner Docker builds.
 
-## What was added
+## Compose Files
+
+- **`docker-compose.yml`** — single source of truth for all local and
+  infrastructure services, organized by profile:
+  - `core` — MongoDB, Redis, API (`:3001`), Web (`:3000`), Stellar service (`:3002`), Jaeger (`:16686`)
+  - `dev-tools` — mongo-express (`:8081`) and Jaeger
+  - `monitoring` — Prometheus (`:9090`), Grafana (`:3003`), AlertManager (`:9093`), node-exporter
+  - `elk` — Elasticsearch (`:9200`), Logstash, Kibana (`:5601`)
+  - `replica` — MongoDB 3-node replica set + arbiter
+  - `stellar` — Stellar service
+- **`docker-compose.prod.yml`** — production override file applied on top of
+  `docker-compose.yml` (`docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core up -d`).
+  Switches to `Dockerfile.prod`, disables hot-reload mounts, enables Redis
+  authentication, sets `restart: always`, and enforces resource limits.
+
+```bash
+# Local development (recommended)
+docker compose --profile core up -d
+
+# Local development + database UI
+docker compose --profile core --profile dev-tools up -d
+
+# Production override
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core up -d
+```
+
+## Build Optimization Tools
 
 - **`docker/base/Dockerfile.base`** — shared base image with common
   Node.js build tooling (pnpm, typescript, turbo) so per-service builds
