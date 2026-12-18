@@ -136,8 +136,9 @@ import encounterLazyLoadRouter from '../../modules/encounters/encounter-lazy-loa
 import medicationHistoryRouter from '../../modules/medications/medication-history.routes';
 import dexTradeRouter from '../../modules/payments/dex/dex-trade.routes';
 
+import { env } from '@api/config/env';
 // Standard AI body size limit — configurable via AI_REQUEST_BODY_SIZE
-const aiLimit = process.env.AI_REQUEST_BODY_SIZE ?? '50kb';
+const aiLimit = env.AI_REQUEST_BODY_SIZE ?? '50kb';
 
 export const v1Router = Router();
 

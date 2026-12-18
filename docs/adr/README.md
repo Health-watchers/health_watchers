@@ -49,6 +49,7 @@ An ADR documents a significant architectural decision — what was decided, why,
 | [ADR-019](ADR-019-ai-risk-stratification.md) | AI-Powered Risk Stratification | Accepted | 2024-06-25 |
 | [ADR-020](ADR-020-rate-limiting-throttling.md) | Rate Limiting and Throttling | Accepted | 2024-07-01 |
 | [ADR-021](ADR-021-transactional-outbox.md) | Transactional Outbox for Domain Events | Accepted | 2026-09-29 |
+| [ADR-022](ADR-022-documentation-architecture.md) | Documentation Architecture and Canonical Ownership | Accepted | 2026-12-18 |
 
 ---
 

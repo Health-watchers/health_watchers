@@ -1,8 +1,8 @@
 # Security Policy
 
-Health Watchers is a HIPAA-compliant healthcare management platform. Security is a first-class concern across every layer of the stack. This document describes our security model, practices, and how to report vulnerabilities.
+Health Watchers is a healthcare management platform **designed to support HIPAA compliance** (see [`docs/HIPAA_COMPLIANCE_CHECKLIST.md`](docs/HIPAA_COMPLIANCE_CHECKLIST.md) for the current control audit and open gaps). Security is a first-class concern across every layer of the stack.
 
-For the comprehensive threat model, security guidelines, incident response procedures, and the full security checklist, see [`docs/SECURITY_POLICY.md`](docs/SECURITY_POLICY.md).
+> **Document scope (per [ADR-022](docs/adr/ADR-022-documentation-architecture.md)):** This root `SECURITY.md` is the canonical **Vulnerability Disclosure Policy and Supported Versions** entry point. For the threat model, engineering security guidelines, and incident response procedures, see [`docs/SECURITY_POLICY.md`](docs/SECURITY_POLICY.md).
 
 ---
 
@@ -256,7 +256,7 @@ Health Watchers is designed to meet the HIPAA Security Rule requirements:
 | Penetration test remediation | [`docs/PENTEST_REMEDIATION.md`](docs/PENTEST_REMEDIATION.md) |
 | Secrets management runbook | [`monitoring/runbooks/SECRETS_MANAGEMENT.md`](monitoring/runbooks/SECRETS_MANAGEMENT.md) |
 | Kubernetes secrets policy | [`k8s/SECRETS_MANAGEMENT.md`](k8s/SECRETS_MANAGEMENT.md) |
-| Security scanning workflow | [`.github/workflows/security-scanning.yml`](.github/workflows/security-scanning.yml) |
+| Security scanning workflow | [`.github/workflows/security-scan.yml`](.github/workflows/security-scan.yml) |
 
 ---
 

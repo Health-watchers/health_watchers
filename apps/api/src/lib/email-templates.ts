@@ -1,3 +1,4 @@
+import { env } from '@api/config/env';
 /**
  * Email Template Builders
  * Issue #1521: Extracted from email.service.ts for better organization and reusability
@@ -14,7 +15,7 @@ type EmailContent = {
 
 type EmailLanguage = 'en' | 'fr';
 
-const APP_BASE_URL = () => process.env.APP_BASE_URL || 'http://localhost:3000';
+const APP_BASE_URL = () => env.APP_BASE_URL || 'http://localhost:3000';
 
 function resolveLanguage(language?: string): EmailLanguage {
   return language?.toLowerCase().startsWith('fr') ? 'fr' : 'en';

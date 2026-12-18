@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
+import { webConfig } from '@/lib/config';
 
 const DAYS = [
   'monday',
@@ -13,7 +14,7 @@ const DAYS = [
   'saturday',
   'sunday',
 ] as const;
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+const API = webConfig.api.url || 'http://localhost:3001';
 
 interface WorkingDay {
   open: string;

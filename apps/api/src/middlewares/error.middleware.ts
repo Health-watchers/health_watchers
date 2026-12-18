@@ -9,7 +9,8 @@ import { ApiErrorCode } from '@health-watchers/types';
 import { sendApiError } from '../utils/api-response';
 import { errorAnalytics, ErrorCategory } from '../utils/error-analytics';
 
-const isDev = process.env.NODE_ENV !== 'production';
+import { env } from '@api/config/env';
+const isDev = env.NODE_ENV !== 'production';
 
 const GENERIC_INTERNAL_MESSAGE =
   'An unexpected error occurred. Our team has been notified. Please try again or contact support if the problem persists.';

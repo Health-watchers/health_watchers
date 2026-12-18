@@ -1,19 +1,20 @@
 import pino from 'pino';
 
+import { env } from '@api/config/env';
 // pino-pretty is a dev-only transport that isn't installed in test environments —
 // skip it in tests so any module importing the logger works under Jest.
-const usePrettyTransport = process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test';
+const usePrettyTransport = env.NODE_ENV !== 'production' && env.NODE_ENV !== 'test';
 
 // Exported so tests can build a logger with the exact production redaction rules
 // (see integration/phi-log-leak.flow.test.ts).
 export const loggerOptions: pino.LoggerOptions = {
-  level: process.env.LOG_LEVEL ?? 'info',
+  level: env.LOG_LEVEL ?? 'info',
   // Standardized JSON log format with mandatory fields:
   // timestamp, level, service, requestId, message.
   // `timestamp` is emitted as an ISO-8601 string for reliable Logstash parsing.
   timestamp: pino.stdTimeFunctions.isoTime,
   base: {
-    service: process.env.SERVICE_NAME ?? 'api',
+    service: env.SERVICE_NAME ?? 'api',
     requestId: undefined,
   },
   formatters: {

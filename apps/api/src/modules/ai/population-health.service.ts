@@ -4,7 +4,8 @@ import { PopulationHealthModel } from './population-health.model';
 import { generateText, LLMUnavailableError } from '../../lib/llm';
 import logger from '../../utils/logger';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
+import { env } from '@api/config/env';
+const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY || '');
 
 export interface CohortFilters {
   ageGroup?: string;

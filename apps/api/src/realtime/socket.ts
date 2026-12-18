@@ -9,6 +9,7 @@ import { PresenceHandler } from './presence.handler';
 import { SyncHandler } from './sync.handler';
 import logger from '../utils/logger';
 
+import { env } from '@api/config/env';
 let io: SocketIOServer | null = null;
 
 interface AuthenticatedSocket extends Socket {
@@ -33,7 +34,7 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
   });
 
   // Redis adapter so events fan out across API replicas (Issue #1775)
-  const redisUrl = process.env.REDIS_URL;
+  const redisUrl = env.REDIS_URL;
   if (redisUrl) {
     const pubClient = createClient({ url: redisUrl });
     const subClient = pubClient.duplicate();

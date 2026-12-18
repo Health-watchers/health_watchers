@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import logger from './logger.js';
+import { stellarConfig } from './config.js';
 
 /**
  * Hot signer service for Stellar.
@@ -103,13 +104,13 @@ export interface AuditLog {
 // append-only database table; the interface below is intentionally minimal so
 // it can be swapped without touching callers.
 
-const STORAGE_DIR = process.env.HOT_SIGNER_STORAGE_DIR || path.join(process.cwd(), '.hot-signer');
+const STORAGE_DIR = stellarConfig.hotSignerStorageDir || path.join(process.cwd(), '.hot-signer');
 const KEY_STORE_FILE = path.join(STORAGE_DIR, 'keys.jsonl');
 const AUDIT_LOG_FILE = path.join(STORAGE_DIR, 'audit.jsonl');
 const ROTATION_LOG_FILE = path.join(STORAGE_DIR, 'rotations.jsonl');
 
 /** Number of distinct approvers required before a signing request is honoured. */
-const REQUIRED_APPROVALS = Number(process.env.HOT_SIGNER_REQUIRED_APPROVALS ?? 2);
+const REQUIRED_APPROVALS = stellarConfig.hotSignerRequiredApprovals;
 
 interface ChainedRecord<T> {
   seq: number;

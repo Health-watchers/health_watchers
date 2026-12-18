@@ -26,13 +26,12 @@ import { env } from './env';
 export const appConfig = {
   /** HTTP server */
   api: {
-    port: parseInt(env.API_PORT, 10),
-    nodeEnv: process.env.NODE_ENV ?? 'development',
-    trustProxy: process.env.TRUST_PROXY,
-    maxRequestBodySize: process.env.MAX_REQUEST_BODY_SIZE ?? '10kb',
-    aiRequestBodySize: process.env.AI_REQUEST_BODY_SIZE ?? '50kb',
-    allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
-      .split(',')
+    port: parseInt(env.PORT ?? env.API_PORT, 10),
+    nodeEnv: env.NODE_ENV,
+    trustProxy: env.TRUST_PROXY,
+    maxRequestBodySize: env.MAX_REQUEST_BODY_SIZE,
+    aiRequestBodySize: env.AI_REQUEST_BODY_SIZE,
+    allowedOrigins: env.ALLOWED_ORIGINS.split(',')
       .map((o) => o.trim())
       .filter(Boolean),
   },
@@ -40,18 +39,18 @@ export const appConfig = {
   /** Database */
   db: {
     mongoUri: env.MONGO_URI,
-    maxPoolSize: parseInt(process.env.MONGO_MAX_POOL_SIZE ?? '10', 10),
+    maxPoolSize: parseInt(env.MONGO_MAX_POOL_SIZE, 10),
   },
 
   /** JWT authentication */
   jwt: {
     accessTokenSecret: env.JWT_ACCESS_TOKEN_SECRET,
     refreshTokenSecret: env.JWT_REFRESH_TOKEN_SECRET,
-    tempTokenSecret: process.env.JWT_TEMP_TOKEN_SECRET ?? '',
-    issuer: process.env.JWT_ISSUER ?? 'health-watchers-api',
-    audience: process.env.JWT_AUDIENCE ?? 'health-watchers-client',
-    accessTokenExpiry: process.env.JWT_ACCESS_TOKEN_EXPIRY ?? '15m',
-    refreshTokenExpiry: process.env.JWT_REFRESH_TOKEN_EXPIRY ?? '7d',
+    tempTokenSecret: env.JWT_TEMP_TOKEN_SECRET ?? '',
+    issuer: env.JWT_ISSUER,
+    audience: env.JWT_AUDIENCE,
+    accessTokenExpiry: env.JWT_ACCESS_TOKEN_EXPIRY,
+    refreshTokenExpiry: env.JWT_REFRESH_TOKEN_EXPIRY,
   },
 
   /** Stellar blockchain */
@@ -61,15 +60,14 @@ export const appConfig = {
       env.STELLAR_NETWORK === 'mainnet'
         ? 'https://horizon.stellar.org'
         : 'https://horizon-testnet.stellar.org',
-    secretKey: process.env.STELLAR_SECRET_KEY ?? '',
-    platformPublicKey: process.env.STELLAR_PLATFORM_PUBLIC_KEY ?? '',
+    secretKey: env.STELLAR_SECRET_KEY ?? '',
+    platformPublicKey: env.STELLAR_PLATFORM_PUBLIC_KEY ?? '',
     usdcIssuer:
       env.STELLAR_NETWORK === 'mainnet'
         ? 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'
         : 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
-    serviceUrl: process.env.STELLAR_SERVICE_URL ?? 'http://localhost:3002',
-    supportedAssets: (process.env.SUPPORTED_ASSETS ?? 'XLM')
-      .split(',')
+    serviceUrl: env.STELLAR_SERVICE_URL,
+    supportedAssets: env.SUPPORTED_ASSETS.split(',')
       .map((a) => a.trim().toUpperCase())
       .filter(Boolean),
   },
@@ -81,32 +79,32 @@ export const appConfig = {
 
   /** Encryption */
   encryption: {
-    fieldEncryptionKey: process.env.FIELD_ENCRYPTION_KEY ?? '',
-    keypairEncryptionKey: process.env.KEYPAIR_ENCRYPTION_KEY ?? '',
+    fieldEncryptionKey: env.FIELD_ENCRYPTION_KEY ?? '',
+    keypairEncryptionKey: env.KEYPAIR_ENCRYPTION_KEY ?? '',
   },
 
   /** Email */
   email: {
-    provider: (process.env.EMAIL_PROVIDER ?? 'smtp') as 'smtp' | 'sendgrid',
-    from: process.env.EMAIL_FROM ?? 'noreply@healthwatchers.com',
+    provider: env.EMAIL_PROVIDER,
+    from: env.SMTP_FROM,
     smtp: {
-      host: process.env.SMTP_HOST ?? 'localhost',
-      port: Number(process.env.SMTP_PORT ?? 587),
-      secure: process.env.SMTP_SECURE === 'true',
-      user: process.env.SMTP_USER ?? '',
-      pass: process.env.SMTP_PASS ?? '',
+      host: env.SMTP_HOST ?? 'localhost',
+      port: Number(env.SMTP_PORT),
+      secure: env.SMTP_SECURE === 'true',
+      user: env.SMTP_USER ?? '',
+      pass: env.SMTP_PASS ?? '',
     },
-    sendgridApiKey: process.env.SENDGRID_API_KEY ?? '',
+    sendgridApiKey: env.SENDGRID_API_KEY ?? '',
   },
 
   /** File storage */
   storage: {
-    driver: (process.env.STORAGE_DRIVER ?? 'local') as 's3' | 'local',
-    s3Bucket: process.env.S3_BUCKET ?? '',
-    s3Region: process.env.S3_REGION ?? 'us-east-1',
-    s3AccessKeyId: process.env.S3_ACCESS_KEY_ID ?? '',
-    s3SecretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? '',
-    localUploadDir: process.env.LOCAL_UPLOAD_DIR ?? './uploads',
+    driver: env.STORAGE_DRIVER,
+    s3Bucket: env.S3_BUCKET ?? '',
+    s3Region: env.S3_REGION,
+    s3AccessKeyId: env.S3_ACCESS_KEY_ID ?? '',
+    s3SecretAccessKey: env.S3_SECRET_ACCESS_KEY ?? '',
+    localUploadDir: env.LOCAL_UPLOAD_DIR,
   },
 
   /** Redis (rate limiting, caching, BullMQ) */
@@ -128,53 +126,39 @@ export const appConfig = {
   /** Operational timeouts (milliseconds) */
   timeouts: {
     /** Default HTTP request timeout */
-    requestMs: env.REQUEST_TIMEOUT_MS,
-    /** Timeout for outbound calls to the Stellar service */
-    stellarServiceMs: env.STELLAR_SERVICE_TIMEOUT_MS,
-    /** Timeout for AI/LLM provider calls */
-    aiRequestMs: env.AI_REQUEST_TIMEOUT_MS,
-    /** Timeout for database operations */
-    dbOperationMs: env.DB_OPERATION_TIMEOUT_MS,
-    /** Timeout for outbound email delivery */
-    emailSendMs: env.EMAIL_SEND_TIMEOUT_MS,
+    requestMs: Number(env.HTTP_REQUEST_TIMEOUT_MS),
+    /** Timeout for outbound HTTP calls (including Stellar service) */
+    outboundHttpMs: Number(env.OUTBOUND_HTTP_TIMEOUT_MS),
+    /** Timeout for database queries */
+    dbQueryMs: Number(env.DB_QUERY_TIMEOUT_MS),
   },
 
   /** Retry policies */
   retries: {
-    /** Max attempts for outbound HTTP calls */
-    httpMaxAttempts: env.HTTP_RETRY_MAX_ATTEMPTS,
+    /** Max attempts for transient failures */
+    maxAttempts: Number(env.RETRY_MAX_ATTEMPTS),
     /** Base delay between retries (milliseconds) */
-    httpBaseDelayMs: env.HTTP_RETRY_BASE_DELAY_MS,
-    /** Max attempts for Stellar service calls */
-    stellarMaxAttempts: env.STELLAR_RETRY_MAX_ATTEMPTS,
-    /** Max attempts for AI/LLM provider calls */
-    aiMaxAttempts: env.AI_RETRY_MAX_ATTEMPTS,
-    /** Max attempts for email delivery */
-    emailMaxAttempts: env.EMAIL_RETRY_MAX_ATTEMPTS,
+    baseDelayMs: Number(env.RETRY_BASE_DELAY_MS),
+    /** Max delay between retries (milliseconds) */
+    maxDelayMs: Number(env.RETRY_MAX_DELAY_MS),
   },
 
   /** Batch size limits */
   batch: {
-    /** Max records per bulk database write */
-    dbWriteSize: env.DB_BATCH_WRITE_SIZE,
-    /** Max records per bulk export */
-    exportSize: env.EXPORT_BATCH_SIZE,
-    /** Max items processed per queue job */
-    queueJobSize: env.QUEUE_JOB_BATCH_SIZE,
-    /** Max records per notification fan-out */
-    notificationSize: env.NOTIFICATION_BATCH_SIZE,
+    /** Default batch size */
+    defaultSize: Number(env.BATCH_SIZE),
+    /** Maximum allowed batch size */
+    maxSize: Number(env.MAX_BATCH_SIZE),
   },
 
   /** Rate limiting thresholds */
   rateLimit: {
     /** Window length in milliseconds */
-    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    windowMs: Number(env.RATE_LIMIT_WINDOW_MS),
     /** Max requests per window for general API routes */
-    maxRequests: env.RATE_LIMIT_MAX_REQUESTS,
+    maxRequests: Number(env.RATE_LIMIT_MAX_REQUESTS),
     /** Max requests per window for auth routes */
-    authMaxRequests: env.RATE_LIMIT_AUTH_MAX_REQUESTS,
-    /** Max requests per window for AI routes */
-    aiMaxRequests: env.RATE_LIMIT_AI_MAX_REQUESTS,
+    authMaxRequests: Number(env.AUTH_RATE_LIMIT_MAX_REQUESTS),
   },
 } as const;
 

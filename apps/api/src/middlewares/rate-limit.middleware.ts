@@ -5,6 +5,7 @@ import logger from '../utils/logger';
 import { rateLimitHitsTotal } from '../services/metrics.service';
 import { config } from '@medisync/config';
 
+import { env } from '@api/config/env';
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface RateLimitConfig {
   /** Unique limiter name, used as the metrics label and Redis key prefix. */
@@ -43,7 +44,7 @@ function setStoreBackend(backend: 'memory' | 'redis'): void {
 }
 
 // ── Production fail-closed state ─────────────────────────────────────────────
-const isProduction = (): boolean => process.env.NODE_ENV === 'production';
+const isProduction = (): boolean => env.NODE_ENV === 'production';
 
 // When true, the instance must be considered unready (Redis store unavailable
 // in production). Readiness probes should consult isRateLimitStoreReady().
@@ -70,7 +71,7 @@ let redisClient: RedisClientType | null = null;
 let redisReady = false;
 
 function getRedisClient(): RedisClientType | null {
-  const redisUrl = process.env.REDIS_URL;
+  const redisUrl = env.REDIS_URL;
   if (!redisUrl) {
     if (isProduction()) {
       markStoreUnavailable('REDIS_URL is not configured');
