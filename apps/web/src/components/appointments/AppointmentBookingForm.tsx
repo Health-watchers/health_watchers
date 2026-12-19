@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { SchedulingCalendar } from './SchedulingCalendar';
 import { formatScheduleDate } from '@/lib/utils';
 
@@ -8,6 +8,31 @@ interface TimeSlot {
   time: string;
   available: boolean;
   booked?: boolean;
+  /** Optional server-provided version/etag for optimistic concurrency checks */
+  version?: string;
+}
+
+const TIME_SLOT_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const DATE_PART_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidTimeSlotTime(time: unknown): time is string {
+  return typeof time === 'string' && TIME_SLOT_PATTERN.test(time);
+}
+
+function isValidDatePart(dateStr: unknown): dateStr is string {
+  return typeof dateStr === 'string' && DATE_PART_PATTERN.test(dateStr);
+}
+
+function isConflictError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { status?: unknown; statusCode?: unknown; code?: unknown; response?: { status?: unknown } };
+  return (
+    candidate.status === 409 ||
+    candidate.statusCode === 409 ||
+    candidate.code === 'CONFLICT' ||
+    candidate.code === 'SLOT_UNAVAILABLE' ||
+    candidate.response?.status === 409
+  );
 }
 
 export interface AppointmentDraft {
@@ -61,36 +86,52 @@ export function AppointmentBookingForm({
   const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [slotError, setSlotError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const slotsRequestIdRef = useRef(0);
+
+  const fetchTimeSlots = async () => {
+    const requestId = ++slotsRequestIdRef.current;
+    setLoadingSlots(true);
+    try {
+      // Simulate fetching available slots
+      const slots: TimeSlot[] = [];
+      for (let hour = 9; hour < 17; hour++) {
+        slots.push({
+          time: `${String(hour).padStart(2, '0')}:00`,
+          available: true,
+          booked: Math.random() > 0.7,
+        });
+        slots.push({
+          time: `${String(hour).padStart(2, '0')}:30`,
+          available: true,
+          booked: Math.random() > 0.7,
+        });
+      }
+      // Ignore responses from superseded requests to avoid stale slot data
+      if (requestId !== slotsRequestIdRef.current) return;
+      setTimeSlots(slots);
+    } finally {
+      if (requestId === slotsRequestIdRef.current) {
+        setLoadingSlots(false);
+      }
+    }
+  };
 
   // Fetch available time slots for selected date
   useEffect(() => {
-    const fetchTimeSlots = async () => {
-      setLoadingSlots(true);
-      try {
-        // Simulate fetching available slots
-        const slots: TimeSlot[] = [];
-        for (let hour = 9; hour < 17; hour++) {
-          slots.push({
-            time: `${String(hour).padStart(2, '0')}:00`,
-            available: true,
-            booked: Math.random() > 0.7,
-          });
-          slots.push({
-            time: `${String(hour).padStart(2, '0')}:30`,
-            available: true,
-            booked: Math.random() > 0.7,
-          });
-        }
-        setTimeSlots(slots);
-      } finally {
-        setLoadingSlots(false);
-      }
-    };
-
     fetchTimeSlots();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate]);
 
   const handleSlotSelect = (time: string) => {
+    if (!isValidTimeSlotTime(time)) {
+      setSelectedTime(null);
+      setSlotError('The selected time slot is invalid. Please choose another slot.');
+      return;
+    }
+    setSlotError(null);
     setSelectedTime(time);
     const [hours, minutes] = time.split(':');
     const dateStr = selectedDate.toISOString().split('T')[0];
@@ -105,20 +146,85 @@ export function AppointmentBookingForm({
 
     if (!draft.patientId.trim()) newErrors.patientId = 'Patient ID is required';
     if (!draft.doctorId.trim()) newErrors.doctorId = 'Doctor selection is required';
-    if (!selectedTime) newErrors.scheduledAt = 'Please select a time slot';
+    if (!selectedTime) {
+      newErrors.scheduledAt = 'Please select a time slot';
+    } else if (!isValidTimeSlotTime(selectedTime)) {
+      newErrors.scheduledAt = 'The selected time slot is invalid. Please choose another slot.';
+    } else {
+      const dateStr = draft.scheduledAt.split('T')[0];
+      if (!isValidDatePart(dateStr)) {
+        newErrors.scheduledAt = 'The selected date is invalid. Please choose another date.';
+      }
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
+  /**
+   * Re-validates the selected slot against the latest schedule state immediately
+   * before submission. Returns the fresh slot record when still available.
+   */
+  const revalidateSelectedSlot = async (): Promise<TimeSlot | null> => {
+    await fetchTimeSlots();
+    const latestSlots = await new Promise<TimeSlot[]>((resolve) => {
+      // Read the freshest state after the fetch resolves
+      setTimeSlots((current) => {
+        resolve(current);
+        return current;
+      });
+    });
+    const match = latestSlots.find((slot) => slot.time === selectedTime);
+    if (!match || !match.available || match.booked) {
+      return null;
+    }
+    return match;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || isLoading) return;
     if (!validateForm()) return;
 
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    setSlotError(null);
+
     try {
-      await onSubmit(draft);
+      const freshSlot = await revalidateSelectedSlot();
+      if (!freshSlot) {
+        setSelectedTime(null);
+        setDraft((prev) => ({ ...prev, scheduledAt: '' }));
+        setErrors((prev) => ({
+          ...prev,
+          scheduledAt: 'That time slot is no longer available. Please select another slot.',
+        }));
+        return;
+      }
+
+      const payload: AppointmentDraft & { slotVersion?: string } = { ...draft };
+      if (freshSlot.version) {
+        payload.slotVersion = freshSlot.version;
+      }
+
+      await onSubmit(payload);
     } catch (error) {
-      console.error('Failed to book appointment:', error);
+      if (isConflictError(error)) {
+        setSelectedTime(null);
+        setDraft((prev) => ({ ...prev, scheduledAt: '' }));
+        setErrors((prev) => ({
+          ...prev,
+          scheduledAt: 'That time slot was just booked by someone else. Available times have been refreshed.',
+        }));
+        setSlotError('That time slot was just booked by someone else. Available times have been refreshed.');
+        await fetchTimeSlots();
+      } else {
+        console.error('Failed to book appointment:', error);
+        setSlotError('Unable to book the appointment. Please try again.');
+      }
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -256,10 +362,24 @@ export function AppointmentBookingForm({
       {/* Calendar and time selection */}
       <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
         <h3 className="mb-4 text-sm font-semibold text-gray-900">Select Date & Time</h3>
-        {errors.scheduledAt && <p className="mb-4 text-xs text-red-600">{errors.scheduledAt}</p>}
+        {errors.scheduledAt && (
+          <p role="alert" className="mb-4 text-xs text-red-600">
+            {errors.scheduledAt}
+          </p>
+        )}
+        {slotError && (
+          <p role="alert" className="mb-4 text-xs text-red-600">
+            {slotError}
+          </p>
+        )}
         <SchedulingCalendar
           selectedDate={selectedDate}
-          onDateChange={setSelectedDate}
+          onDateChange={(date) => {
+            setSelectedTime(null);
+            setSlotError(null);
+            setErrors((prev) => ({ ...prev, scheduledAt: '' }));
+            setSelectedDate(date);
+          }}
           timeSlots={timeSlots}
           onSlotSelect={handleSlotSelect}
           isLoading={loadingSlots}
@@ -284,10 +404,10 @@ export function AppointmentBookingForm({
         </button>
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || isSubmitting}
           className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
         >
-          {isLoading ? 'Booking...' : submitLabel}
+          {isLoading || isSubmitting ? 'Booking...' : submitLabel}
         </button>
       </div>
     </form>

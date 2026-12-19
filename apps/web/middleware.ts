@@ -1,9 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { locales, enabledLocales, defaultLocale } from './i18n.config';
 
-const protectedRoutes = ['/patients', '/encounters', '/payments', '/settings', '/wallet'];
-const publicRoutes = ['/login'];
-
 const CDN_ORIGIN = process.env.NEXT_PUBLIC_CDN_ORIGIN || 'https://cdn.healthy-stellar.app';
 const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -43,23 +40,10 @@ export function middleware(request: NextRequest) {
   requestHeaders.set('Content-Security-Policy', csp);
 =======
 
-  const accessToken = request.cookies.get('accessToken')?.value;
-  const isProtectedRoute = protectedRoutes.some((route) => pathname.startsWith(route));
-  const isPublicRoute = publicRoutes.some((route) => pathname.startsWith(route));
-
-  // Redirect to login if accessing protected route without token
-  if (isProtectedRoute && !accessToken) {
-    const redirect = NextResponse.redirect(new URL('/login', request.url));
-    redirect.headers.set('Content-Security-Policy', csp);
-    return redirect;
-  }
-
-  // Redirect to home if accessing login with token
-  if (isPublicRoute && accessToken) {
-    const redirect = NextResponse.redirect(new URL('/', request.url));
-    redirect.headers.set('Content-Security-Policy', csp);
-    return redirect;
-  }
+  // Auth/redirect decisions are intentionally NOT made here. The single source of
+  // truth for authentication and route protection lives in apps/web/src/middleware.ts.
+  // Issuing auth redirects from both layers caused valid sessions to be bounced
+  // between them in a redirect loop. This middleware only handles CSP/nonce and locale.
 
   // Read locale from cookie, fall back to Accept-Language header, then default
   const cookieLocale = request.cookies.get('locale')?.value;
