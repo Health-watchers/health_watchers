@@ -20,6 +20,14 @@ const ADMIN_ROLES = ['CLINIC_ADMIN', 'SUPER_ADMIN'];
 /** Admin paths that answer non-admins with a 403 page instead of redirecting home. */
 const FORBIDDEN_ON_DENY = ['/settings/staff'];
 
+/**
+ * Marker query param set on every redirect issued by this middleware. If a
+ * request already carries it we know we have been redirected at least once and
+ * must not redirect again (prevents redirect loops when the root middleware and
+ * this middleware disagree about auth state).
+ */
+const REDIRECT_MARKER = '_mw_redirect';
+
 function isStaffPublic(pathname: string): boolean {
   return STAFF_PUBLIC.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
@@ -38,8 +46,31 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
+/**
+ * Returns true when the token is structurally usable: a JWT with a decodable
+ * payload that is not expired. Malformed or expired tokens are treated as
+ * unauthenticated so we never bounce a user between login and a protected page.
+ */
+function isUsableToken(token: string | undefined): boolean {
+  if (!token) return false;
+  const payload = decodeJwtPayload(token);
+  if (!payload) return false;
+  const exp = payload.exp;
+  if (typeof exp === 'number' && exp * 1000 <= Date.now()) {
+    return false;
+  }
+  return true;
+}
+
+/** Build a redirect response tagged with the loop-guard marker. */
+function redirectOnce(url: URL): NextResponse {
+  url.searchParams.set(REDIRECT_MARKER, '1');
+  return NextResponse.redirect(url);
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const alreadyRedirected = request.nextUrl.searchParams.has(REDIRECT_MARKER);
 
   if (ALWAYS_PUBLIC.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
     return NextResponse.next();
@@ -51,18 +82,21 @@ export function middleware(request: NextRequest) {
       (s) => pathname === s || pathname.startsWith(`${s}/`)
     );
     const portalToken = request.cookies.get('portalAccessToken')?.value;
+    const hasValidPortalToken = isUsableToken(portalToken);
 
-    if (!portalToken && !isPortalPublic) {
+    if (!hasValidPortalToken && !isPortalPublic) {
+      if (alreadyRedirected) return NextResponse.next();
       const loginUrl = new URL(PORTAL_LOGIN, request.url);
       // Store the intended URL so login can redirect back after auth
       loginUrl.searchParams.set('returnTo', pathname);
-      return NextResponse.redirect(loginUrl);
+      return redirectOnce(loginUrl);
     }
-    if (portalToken && isPortalPublic) {
+    if (hasValidPortalToken && isPortalPublic) {
+      if (alreadyRedirected) return NextResponse.next();
       // If a returnTo was stored (e.g. deep link), honour it after login
       const returnTo = request.nextUrl.searchParams.get('returnTo');
       const safeReturnTo = returnTo && returnTo.startsWith('/portal/') ? returnTo : '/portal/dashboard';
-      return NextResponse.redirect(new URL(safeReturnTo, request.url));
+      return redirectOnce(new URL(safeReturnTo, request.url));
     }
     return NextResponse.next();
   }
@@ -72,24 +106,28 @@ export function middleware(request: NextRequest) {
   if (pathname.startsWith('/portal/')) {
     const adminPatterns = ['/portal/patients', '/portal/encounters/new', '/portal/settings/staff', '/portal/users', '/portal/billing', '/portal/reports', '/portal/audit-log'];
     if (adminPatterns.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
-      return NextResponse.redirect(new URL('/portal/dashboard', request.url));
+      if (alreadyRedirected) return NextResponse.next();
+      return redirectOnce(new URL('/portal/dashboard', request.url));
     }
   }
 
   // ── Staff routes ──────────────────────────────────────────────────────────
   const accessToken = request.cookies.get('accessToken')?.value;
+  const hasValidAccessToken = isUsableToken(accessToken);
   const isPublic = isStaffPublic(pathname);
 
-  if (!accessToken && !isPublic) {
+  if (!hasValidAccessToken && !isPublic) {
+    if (alreadyRedirected) return NextResponse.next();
     const loginUrl = new URL(STAFF_LOGIN, request.url);
     loginUrl.searchParams.set('returnTo', pathname);
-    return NextResponse.redirect(loginUrl);
+    return redirectOnce(loginUrl);
   }
-  if (accessToken && isPublic) {
-    return NextResponse.redirect(new URL('/', request.url));
+  if (hasValidAccessToken && isPublic) {
+    if (alreadyRedirected) return NextResponse.next();
+    return redirectOnce(new URL('/', request.url));
   }
 
-  if (accessToken) {
+  if (hasValidAccessToken && accessToken) {
     const payload = decodeJwtPayload(accessToken);
 
     // ── Onboarding guard ────────────────────────────────────────────────────
@@ -99,7 +137,8 @@ export function middleware(request: NextRequest) {
       // Only enforce for clinic staff (not SUPER_ADMIN who manages all clinics)
       const role = payload?.role as string | undefined;
       if (onboardingCompleted === false && role !== 'SUPER_ADMIN') {
-        return NextResponse.redirect(new URL(ONBOARDING_PATH, request.url));
+        if (alreadyRedirected) return NextResponse.next();
+        return redirectOnce(new URL(ONBOARDING_PATH, request.url));
       }
     }
 
@@ -110,7 +149,8 @@ export function middleware(request: NextRequest) {
         if (FORBIDDEN_ON_DENY.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
           return NextResponse.rewrite(new URL('/forbidden', request.url), { status: 403 });
         }
-        return NextResponse.redirect(new URL('/', request.url));
+        if (alreadyRedirected) return NextResponse.next();
+        return redirectOnce(new URL('/', request.url));
       }
     }
   }
