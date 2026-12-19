@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { AppointmentModel } from './appointment.model';
 import { NotificationModel } from '../notifications/notification.model';
 import { WaitlistModel } from './waitlist.model';
-import crypto from 'crypto';
+import { formatAppointmentTimeInZone, resolveClinicTimeZone } from './timezone.utils';
 
 export interface BulkAppointmentAction {
   appointmentId: string;
@@ -23,11 +23,13 @@ export interface BulkAppointmentResult {
 }
 
 export class AppointmentsBulkService {
-  async dryRun(actions: BulkAppointmentAction[]): Promise<any[]> {
+  async dryRun(actions: BulkAppointmentAction[], clinicId?: string): Promise<any[]> {
     const conflicts: any[] = [];
 
     for (const action of actions) {
-      const appointment = await AppointmentModel.findById(action.appointmentId).lean();
+      const lookupFilter: Record<string, unknown> = { _id: action.appointmentId };
+      if (clinicId) lookupFilter.clinicId = new Types.ObjectId(clinicId);
+      const appointment = await AppointmentModel.findOne(lookupFilter).lean();
       if (!appointment) {
         conflicts.push({
           appointmentId: action.appointmentId,
@@ -39,9 +41,10 @@ export class AppointmentsBulkService {
       if (action.action === 'reschedule' && action.rescheduleData?.newScheduledAt) {
         const conflict = await this.checkConflict(
           action.rescheduleData.newDoctorId || String(appointment.doctorId),
-          action.rescheduleData.newScheduledAt,
+          new Date(action.rescheduleData.newScheduledAt),
           appointment.duration,
-          appointment._id.toString()
+          appointment._id.toString(),
+          clinicId ?? String(appointment.clinicId)
         );
 
         if (conflict) {
@@ -86,7 +89,10 @@ export class AppointmentsBulkService {
     userId: string,
     clinicId: string
   ): Promise<BulkAppointmentResult> {
-    const appointment = await AppointmentModel.findById(action.appointmentId);
+    const appointment = await AppointmentModel.findOne({
+      _id: action.appointmentId,
+      clinicId: new Types.ObjectId(clinicId),
+    });
     if (!appointment) {
       throw new Error('Appointment not found');
     }
@@ -103,26 +109,29 @@ export class AppointmentsBulkService {
   private async rescheduleAppointment(
     appointment: any,
     action: BulkAppointmentAction,
-    userId: string,
+    _userId: string,
     clinicId: string
   ): Promise<BulkAppointmentResult> {
     const newDoctorId = action.rescheduleData?.newDoctorId || String(appointment.doctorId);
-    const newScheduledAt = action.rescheduleData?.newScheduledAt || appointment.scheduledAt;
+    const newScheduledAt = new Date(
+      action.rescheduleData?.newScheduledAt || appointment.scheduledAt
+    );
 
     // Check for conflicts
     const conflict = await this.checkConflict(
       newDoctorId,
       newScheduledAt,
       appointment.duration,
-      appointment._id.toString()
+      appointment._id.toString(),
+      clinicId
     );
 
     if (conflict) {
       throw new Error('Doctor has conflicting appointment');
     }
 
-    const updated = await AppointmentModel.findByIdAndUpdate(
-      appointment._id,
+    const updated = await AppointmentModel.findOneAndUpdate(
+      { _id: appointment._id, clinicId: new Types.ObjectId(clinicId) },
       {
         doctorId: new Types.ObjectId(newDoctorId),
         scheduledAt: newScheduledAt,
@@ -130,11 +139,14 @@ export class AppointmentsBulkService {
       { new: true }
     ).lean();
 
+    const clinicTz = await resolveClinicTimeZone(clinicId);
+    const formattedTime = formatAppointmentTimeInZone(newScheduledAt, clinicTz);
+
     // Notify patient
     await NotificationModel.create({
       userId: appointment.patientId,
       title: 'Appointment Rescheduled',
-      message: `Your appointment has been rescheduled to ${newScheduledAt.toDateString()}`,
+      message: `Your appointment has been rescheduled to ${formattedTime}`,
       type: 'appointment_reschedule',
       clinicId: new Types.ObjectId(clinicId),
       metadata: { appointmentId: appointment._id },
@@ -190,22 +202,27 @@ export class AppointmentsBulkService {
     doctorId: string,
     scheduledAt: Date,
     duration: number,
-    excludeId: string
+    excludeId: string,
+    clinicId?: string
   ): Promise<boolean> {
-    const proposedEnd = new Date(scheduledAt.getTime() + duration * 60_000);
+    const proposedStartMs = scheduledAt.getTime();
+    const proposedEnd = new Date(proposedStartMs + duration * 60_000);
 
-    const candidates = await AppointmentModel.find({
+    const filter: Record<string, unknown> = {
       doctorId: new Types.ObjectId(doctorId),
       status: { $in: ['scheduled', 'confirmed'] },
       _id: { $ne: new Types.ObjectId(excludeId) },
       scheduledAt: { $lt: proposedEnd },
-    })
+    };
+    if (clinicId) filter.clinicId = new Types.ObjectId(clinicId);
+
+    const candidates = await AppointmentModel.find(filter)
       .select('scheduledAt duration')
       .lean();
 
     return candidates.some((appt) => {
-      const apptEnd = new Date(new Date(appt.scheduledAt).getTime() + appt.duration * 60_000);
-      return apptEnd > scheduledAt;
+      const apptEndMs = new Date(appt.scheduledAt).getTime() + appt.duration * 60_000;
+      return apptEndMs > proposedStartMs;
     });
   }
 

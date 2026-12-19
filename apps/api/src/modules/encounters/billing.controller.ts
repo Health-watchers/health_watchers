@@ -1,15 +1,26 @@
 import { Request, Response } from 'express';
 import { EncounterModel } from './encounter.model';
-import { PatientModel } from '../patients/models/patient.model';
-import { UserModel } from '../auth/models/user.model';
+import { extractExplicitPatientId, isValidMongoId } from './encounter-scoping';
 
 export async function getBillingSummary(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const { clinicId } = req.user!;
+  if (!isValidMongoId(id)) {
+    res.status(400).json({ success: false, error: 'Invalid encounter ID' });
+    return;
+  }
+  const patientScope = extractExplicitPatientId(req);
+  if (!patientScope.ok) {
+    res.status(patientScope.status).json(patientScope.body);
+    return;
+  }
 
-  const encounter = await EncounterModel.findOne({ _id: id, clinicId })
-    .populate('patientId', 'fullName dateOfBirth gender insurance')
-    .populate('attendingDoctorId', 'fullName npiNumber')
+  const { clinicId } = req.user!;
+  const filter: Record<string, unknown> = { _id: id, clinicId, isActive: true };
+  if (patientScope.patientId) filter.patientId = patientScope.patientId;
+
+  const encounter = await EncounterModel.findOne(filter)
+    .populate('patientId', 'firstName lastName fullName dateOfBirth sex gender insurance')
+    .populate('attendingDoctorId', 'firstName lastName fullName npiNumber')
     .lean();
 
   if (!encounter) {
@@ -20,21 +31,28 @@ export async function getBillingSummary(req: Request, res: Response): Promise<vo
     return;
   }
 
+  const patientData = (encounter.patientId as any) ?? {};
+  const providerData = (encounter.attendingDoctorId as any) ?? {};
+
   const billingSummary = {
     patient: {
-      fullName: (encounter.patientId as any).fullName,
-      dateOfBirth: (encounter.patientId as any).dateOfBirth,
-      gender: (encounter.patientId as any).gender,
-      insurance: (encounter.patientId as any).insurance,
+      fullName:
+        patientData.fullName ??
+        (`${patientData.firstName ?? ''} ${patientData.lastName ?? ''}`.trim() || undefined),
+      dateOfBirth: patientData.dateOfBirth,
+      gender: patientData.gender ?? patientData.sex,
+      insurance: patientData.insurance,
     },
     encounter: {
-      date: encounter.createdAt,
+      date: (encounter as any).createdAt,
       chiefComplaint: encounter.chiefComplaint,
       status: encounter.status,
     },
     provider: {
-      fullName: (encounter.attendingDoctorId as any).fullName,
-      npiNumber: (encounter.attendingDoctorId as any).npiNumber,
+      fullName:
+        providerData.fullName ??
+        (`${providerData.firstName ?? ''} ${providerData.lastName ?? ''}`.trim() || undefined),
+      npiNumber: providerData.npiNumber,
     },
     diagnosis: encounter.diagnosis || [],
     billing: encounter.billing || {
@@ -52,9 +70,21 @@ export async function getBillingSummary(req: Request, res: Response): Promise<vo
 
 export async function generateClaim(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const { clinicId } = req.user!;
+  if (!isValidMongoId(id)) {
+    res.status(400).json({ success: false, error: 'Invalid encounter ID' });
+    return;
+  }
+  const patientScope = extractExplicitPatientId(req);
+  if (!patientScope.ok) {
+    res.status(patientScope.status).json(patientScope.body);
+    return;
+  }
 
-  const encounter = await EncounterModel.findOne({ _id: id, clinicId })
+  const { clinicId } = req.user!;
+  const filter: Record<string, unknown> = { _id: id, clinicId, isActive: true };
+  if (patientScope.patientId) filter.patientId = patientScope.patientId;
+
+  const encounter = await EncounterModel.findOne(filter)
     .populate('patientId')
     .populate('attendingDoctorId')
     .lean();
@@ -83,21 +113,28 @@ export async function generateClaim(req: Request, res: Response): Promise<void> 
     return;
   }
 
+  const patientData = (encounter.patientId as any) ?? {};
+  const providerData = (encounter.attendingDoctorId as any) ?? {};
+
   // CMS-1500 compatible claim summary
   const claim = {
     claimType: 'CMS-1500',
     patient: {
-      fullName: (encounter.patientId as any).fullName,
-      dateOfBirth: (encounter.patientId as any).dateOfBirth,
-      gender: (encounter.patientId as any).gender,
-      address: (encounter.patientId as any).address,
-      insurance: (encounter.patientId as any).insurance,
+      fullName:
+        patientData.fullName ??
+        (`${patientData.firstName ?? ''} ${patientData.lastName ?? ''}`.trim() || undefined),
+      dateOfBirth: patientData.dateOfBirth,
+      gender: patientData.gender ?? patientData.sex,
+      address: patientData.address,
+      insurance: patientData.insurance,
     },
     provider: {
-      fullName: (encounter.attendingDoctorId as any).fullName,
-      npiNumber: (encounter.attendingDoctorId as any).npiNumber,
+      fullName:
+        providerData.fullName ??
+        (`${providerData.firstName ?? ''} ${providerData.lastName ?? ''}`.trim() || undefined),
+      npiNumber: providerData.npiNumber,
     },
-    serviceDate: encounter.createdAt,
+    serviceDate: (encounter as any).createdAt,
     diagnosisCodes: encounter.diagnosis.map((d) => ({
       code: d.code,
       description: d.description,
@@ -121,10 +158,22 @@ export async function generateClaim(req: Request, res: Response): Promise<void> 
 
 export async function updateBilling(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
+  if (!isValidMongoId(id)) {
+    res.status(400).json({ success: false, error: 'Invalid encounter ID' });
+    return;
+  }
+  const patientScope = extractExplicitPatientId(req, { includeBody: true });
+  if (!patientScope.ok) {
+    res.status(patientScope.status).json(patientScope.body);
+    return;
+  }
+
   const { clinicId } = req.user!;
   const { cptCodes, billingStatus, insuranceClaimId } = req.body;
+  const filter: Record<string, unknown> = { _id: id, clinicId, isActive: true };
+  if (patientScope.patientId) filter.patientId = patientScope.patientId;
 
-  const encounter = await EncounterModel.findOne({ _id: id, clinicId });
+  const encounter = await EncounterModel.findOne(filter);
 
   if (!encounter) {
     res.status(404).json({

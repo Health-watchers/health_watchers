@@ -9,8 +9,6 @@ import { ApiErrorCode } from '@health-watchers/types';
 import { sendApiError } from '../utils/api-response';
 import { errorAnalytics, ErrorCategory } from '../utils/error-analytics';
 
-const isDev = process.env.NODE_ENV !== 'production';
-
 const GENERIC_INTERNAL_MESSAGE =
   'An unexpected error occurred. Our team has been notified. Please try again or contact support if the problem persists.';
 
@@ -143,7 +141,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
       {
         requestId: req.requestId,
         ...(err.context ? { details: err.context } : {}),
-        ...(isDev && err.stack ? { stack: err.stack } : {}),
       }
     );
     return;
@@ -222,15 +219,13 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     trackError('low', 'conflict');
     errorAnalytics.recordError('DUPLICATE_ENTRY', ErrorCategory.CONFLICT, 'low', req.user?.userId);
     const field = mongoErr.keyValue ? Object.keys(mongoErr.keyValue)[0] : 'field';
-    const value = mongoErr.keyValue?.[field];
-    const valueHint = value ? ` ("${value}")` : '';
     logger.warn({ ...ctx, field }, 'Duplicate key conflict');
     sendApiError(
       res,
       409,
       'conflict',
       ApiErrorCode.CONFLICT,
-      `A record with this ${field}${valueHint} already exists. Please use a unique value.`,
+      `A record with this ${field} already exists. Please use a unique value.`,
       { requestId: req.requestId, details: { field } }
     );
     return;
@@ -292,16 +287,15 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   // Report unexpected errors to Sentry (skips 4xx — those are expected)
   Sentry.captureException(err);
 
-  // Never leak internal error details to clients in production.
-  // The response envelope is limited to { error, message, requestId }.
-  const stack = isDev && err instanceof Error ? err.stack : undefined;
+  // Never leak internal error details or stack traces to clients.
+  // The response envelope is limited to { error, code, message, requestId }.
   sendApiError(
     res,
     500,
     'internal',
     ApiErrorCode.INTERNAL_SERVER_ERROR,
     GENERIC_INTERNAL_MESSAGE,
-    { requestId: req.requestId, ...(stack ? { stack } : {}) }
+    { requestId: req.requestId }
   );
 }
 
