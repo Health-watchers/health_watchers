@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { Types } from 'mongoose';
+import { Error as MongooseError, Types } from 'mongoose';
+import { ApiErrorCode } from '@health-watchers/types';
+import logger from '@api/utils/logger';
 import { PatientModel } from './models/patient.model';
 import { PatientCounterModel } from './models/patient-counter.model';
 import { toPatientResponse } from './patients.transformer';
@@ -9,7 +11,7 @@ import { portalMessageCreateSchema } from '../portal/portal.validation';
 import { sendMail } from '@api/lib/email.service';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginate, parsePagination } from '../../utils/paginate';
-import { textSearch } from '../../utils/text-search';
+import { textSearch } from '../../shared/repository';
 import { emitToClinic, emitToUser } from '@api/realtime/socket';
 import { authenticate, requireRoles } from '@api/middlewares/auth.middleware';
 import { validateRequest } from '@api/middlewares/validate.middleware';
@@ -61,6 +63,34 @@ const ALLOWED_PATCH_FIELDS = new Set([
   'contactNumber',
   'address',
 ]);
+
+function handlePatientSearchError(req: Request, res: Response, err: unknown) {
+  const errName = err instanceof Error ? err.name : 'UnknownError';
+  logger.error(
+    {
+      requestId: req.requestId,
+      clinicId: req.user?.clinicId,
+      errorName: errName,
+    },
+    'Patient search failed'
+  );
+
+  if (err instanceof MongooseError.CastError || err instanceof MongooseError.ValidationError) {
+    return res.status(400).json({
+      error: 'ValidationError',
+      code: ApiErrorCode.VALIDATION_ERROR,
+      message: 'Invalid patient search parameters',
+      requestId: req.requestId,
+    });
+  }
+
+  return res.status(500).json({
+    error: 'InternalError',
+    code: ApiErrorCode.INTERNAL_SERVER_ERROR,
+    message: 'Patient search failed. Please try again later.',
+    requestId: req.requestId,
+  });
+}
 
 async function nextSystemId(clinicId: string): Promise<string> {
   const counter = await PatientCounterModel.findOneAndUpdate(
@@ -115,15 +145,19 @@ router.get(
       .trim()
       .slice(0, 100);
     if (q) {
-      const result = await textSearch(PatientModel, q, filter, page, limit);
-      return res.json({
-        status: 'success',
-        data: result.data.map((doc: any) => ({
-          ...toPatientResponse(doc),
-          score: doc.score,
-        })),
-        meta: result.meta,
-      });
+      try {
+        const result = await textSearch(PatientModel as any, filter, q, { page, limit });
+        return res.json({
+          status: 'success',
+          data: result.data.map((doc: any) => ({
+            ...toPatientResponse(doc),
+            score: doc.score,
+          })),
+          meta: result.meta,
+        });
+      } catch (err) {
+        return handlePatientSearchError(req, res, err);
+      }
     }
 
     // #1069 — Cache patient list by clinicId + page + limit (TTL: 60 s)
@@ -149,31 +183,35 @@ router.get(
       createdAt: 1,
     };
 
-    // #1069 — Force the compound index that covers clinicId + isActive for this list query
-    const result = await paginate(
-      PatientModel,
-      filter,
-      page,
-      limit,
-      { createdAt: -1 },
-      {
-        projection: listProjection,
-        hint: 'clinicId_1_isActive_1',
-      }
-    );
+    try {
+      // #1069 — Force the compound index that covers clinicId + isActive for this list query
+      const result = await paginate(
+        PatientModel,
+        filter,
+        page,
+        limit,
+        { createdAt: -1 },
+        {
+          projection: listProjection,
+          hint: 'clinicId_1_isActive_1',
+        }
+      );
 
-    const payload = {
-      data: result.data.map(toPatientResponse),
-      pagination: result.meta,
-    };
+      const payload = {
+        data: result.data.map(toPatientResponse),
+        pagination: (result as any).meta ?? result.pagination,
+      };
 
-    // Cache the response payload (exclude status wrapper for reuse)
-    await cache.set(cacheKey, payload, 60);
+      // Cache the response payload (exclude status wrapper for reuse)
+      await cache.set(cacheKey, payload, 60);
 
-    return res.json({
-      status: 'success',
-      ...payload,
-    });
+      return res.json({
+        status: 'success',
+        ...payload,
+      });
+    } catch (err) {
+      return handlePatientSearchError(req, res, err);
+    }
   })
 );
 
@@ -227,16 +265,20 @@ router.get(
     let data: any[];
     let total: number;
 
-    if (q) {
-      // #1604 — Use the shared text-search helper (text index + relevance scoring)
-      const result = await textSearch(PatientModel, q, filter, page, limit);
-      data = result.data;
-      total = result.meta.total;
-    } else {
-      // No query — return paginated list sorted by lastName
-      const result = await paginate(PatientModel, filter, page, limit, { lastName: 1 });
-      data = result.data;
-      total = result.meta.total;
+    try {
+      if (q) {
+        // #1604 — Use the shared text-search helper (text index + relevance scoring)
+        const result = await textSearch(PatientModel as any, filter, q, { page, limit });
+        data = result.data;
+        total = result.meta.total;
+      } else {
+        // No query — return paginated list sorted by lastName
+        const result = await paginate(PatientModel, filter, page, limit, { lastName: 1 });
+        data = result.data;
+        total = ((result as any).meta ?? result.pagination).total;
+      }
+    } catch (err) {
+      return handlePatientSearchError(req, res, err);
     }
 
     return res.json({
@@ -599,6 +641,16 @@ router.get(
 router.get(
   '/:id/prescriptions',
   asyncHandler(async (req: Request, res: Response) => {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'ValidationError', message: 'Invalid patient ID' });
+    }
+    const patient = await PatientModel.findOne({
+      _id: req.params.id,
+      clinicId: req.user!.clinicId,
+      isActive: true,
+    });
+    if (!patient) return res.status(404).json({ error: 'NotFound', message: 'Patient not found' });
+
     const encounters = await EncounterModel.find({
       patientId: req.params.id,
       clinicId: req.user!.clinicId,
@@ -1532,8 +1584,6 @@ router.post(
   requireRoles('CLINIC_ADMIN', 'SUPER_ADMIN'),
   asyncHandler(DuplicateController.unmergePatients)
 );
-
-export const patientRoutes = router;
 
 // GET /api/v1/patients/:id/risk-history
 router.get(

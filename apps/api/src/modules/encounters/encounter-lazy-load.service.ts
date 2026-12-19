@@ -71,47 +71,57 @@ export class EncounterLazyLoadService {
     return LAZY_LOAD_FIELDS;
   }
 
-  async loadAttendingDoctor(encounterId: string, docId: string) {
-    return await UserModel.findById(docId).select('name email specialization').lean();
+  async loadAttendingDoctor(_encounterId: string, docId: string, clinicId?: string) {
+    const filter: Record<string, unknown> = { _id: docId };
+    if (clinicId) filter.clinicId = clinicId;
+    return await UserModel.findOne(filter).select('name email specialization').lean();
   }
 
-  async loadPatient(encounterId: string, patientId: string) {
-    return await PatientModel.findById(patientId)
+  async loadPatient(_encounterId: string, patientId: string, clinicId?: string) {
+    const filter: Record<string, unknown> = { _id: patientId, isActive: true };
+    if (clinicId) filter.clinicId = clinicId;
+    return await PatientModel.findOne(filter)
       .select('firstName lastName email dateOfBirth')
       .lean();
   }
 
-  async loadClinic(encounterId: string, clinicId: string) {
+  async loadClinic(_encounterId: string, clinicId: string) {
     return await ClinicModel.findById(clinicId).select('name address phone').lean();
   }
 
-  async loadAppointment(encounterId: string, appointmentId: string) {
-    return await AppointmentModel.findById(appointmentId).select('status scheduledAt').lean();
+  async loadAppointment(_encounterId: string, appointmentId: string, clinicId?: string) {
+    const filter: Record<string, unknown> = { _id: appointmentId };
+    if (clinicId) filter.clinicId = clinicId;
+    return await AppointmentModel.findOne(filter).select('status scheduledAt').lean();
   }
 
-  async loadEncounteredBy(encounterId: string, userId: string) {
-    return await UserModel.findById(userId).select('name email role').lean();
+  async loadEncounteredBy(_encounterId: string, userId: string, clinicId?: string) {
+    const filter: Record<string, unknown> = { _id: userId };
+    if (clinicId) filter.clinicId = clinicId;
+    return await UserModel.findOne(filter).select('name email role').lean();
   }
 
-  async loadTemplateVersion(encounterId: string, templateId: string) {
+  async loadTemplateVersion(_encounterId: string, templateId: string) {
     return await EncounterTemplateModel.findById(templateId).select('name version').lean();
   }
 
-  async loadFollowUpEncounter(encounterId: string, followUpId: string) {
+  async loadFollowUpEncounter(_encounterId: string, followUpId: string, clinicId?: string) {
     const { EncounterModel } = await import('./encounter.model');
-    return await EncounterModel.findById(followUpId).select('chiefComplaint status').lean();
+    const filter: Record<string, unknown> = { _id: followUpId, isActive: true };
+    if (clinicId) filter.clinicId = clinicId;
+    return await EncounterModel.findOne(filter).select('chiefComplaint status').lean();
   }
 
-  async loadPrescribingDoctors(encounterId: string, doctorIds: string[]) {
-    return await UserModel.find({ _id: { $in: doctorIds } })
-      .select('name email specialization')
-      .lean();
+  async loadPrescribingDoctors(_encounterId: string, doctorIds: string[], clinicId?: string) {
+    const filter: Record<string, unknown> = { _id: { $in: doctorIds } };
+    if (clinicId) filter.clinicId = clinicId;
+    return await UserModel.find(filter).select('name email specialization').lean();
   }
 
-  async loadAttachmentUploaders(encounterId: string, uploaderIds: string[]) {
-    return await UserModel.find({ _id: { $in: uploaderIds } })
-      .select('name email')
-      .lean();
+  async loadAttachmentUploaders(_encounterId: string, uploaderIds: string[], clinicId?: string) {
+    const filter: Record<string, unknown> = { _id: { $in: uploaderIds } };
+    if (clinicId) filter.clinicId = clinicId;
+    return await UserModel.find(filter).select('name email').lean();
   }
 }
 

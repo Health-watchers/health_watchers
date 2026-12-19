@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { CoSignatureService } from './cosignature.service';
+import { extractExplicitPatientId, isValidMongoId } from './encounter-scoping';
 import { auditLog } from '@api/modules/audit/audit.service';
 
 export class CoSignatureController {
@@ -12,13 +13,11 @@ export class CoSignatureController {
         clinicId.toString()
       );
       res.status(200).json({ success: true, data: queue, count: queue.length });
-    } catch (error) {
-      res
-        .status(500)
-        .json({
-          success: false,
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+    } catch {
+      res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve pending co-signatures',
+      });
     }
   }
 
@@ -26,6 +25,17 @@ export class CoSignatureController {
   static async requestCoSignature(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
+      if (!isValidMongoId(id)) {
+        res.status(400).json({ success: false, message: 'Invalid encounter ID' });
+        return;
+      }
+
+      const patientScope = extractExplicitPatientId(req, { includeBody: true });
+      if (!patientScope.ok) {
+        res.status(patientScope.status).json(patientScope.body);
+        return;
+      }
+
       const { targetDoctorId } = req.body;
       const { userId, clinicId } = req.user!;
 
@@ -38,16 +48,14 @@ export class CoSignatureController {
         id,
         String(userId),
         targetDoctorId,
-        clinicId.toString()
+        clinicId.toString(),
+        patientScope.patientId
       );
       res.status(200).json({ success: true, data: encounter });
     } catch (error) {
-      res
-        .status(400)
-        .json({
-          success: false,
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      const status = message === 'Encounter not found' ? 404 : 400;
+      res.status(status).json({ success: false, message });
     }
   }
 
@@ -55,6 +63,17 @@ export class CoSignatureController {
   static async approveCoSignature(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
+      if (!isValidMongoId(id)) {
+        res.status(400).json({ success: false, message: 'Invalid encounter ID' });
+        return;
+      }
+
+      const patientScope = extractExplicitPatientId(req, { includeBody: true });
+      if (!patientScope.ok) {
+        res.status(patientScope.status).json(patientScope.body);
+        return;
+      }
+
       const { notes } = req.body;
       const { userId, clinicId, role } = req.user!;
 
@@ -63,7 +82,13 @@ export class CoSignatureController {
         return;
       }
 
-      const encounter = await CoSignatureService.approveCoSignature(id, String(userId), notes);
+      const encounter = await CoSignatureService.approveCoSignature(
+        id,
+        String(userId),
+        notes,
+        clinicId.toString(),
+        patientScope.patientId
+      );
 
       auditLog({
         action: 'ENCOUNTER_UPDATE',
@@ -78,12 +103,9 @@ export class CoSignatureController {
         .status(200)
         .json({ success: true, message: 'Encounter co-signed successfully', data: encounter });
     } catch (error) {
-      res
-        .status(400)
-        .json({
-          success: false,
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      const status = message === 'Encounter not found' ? 404 : 400;
+      res.status(status).json({ success: false, message });
     }
   }
 
@@ -91,6 +113,17 @@ export class CoSignatureController {
   static async rejectCoSignature(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
+      if (!isValidMongoId(id)) {
+        res.status(400).json({ success: false, message: 'Invalid encounter ID' });
+        return;
+      }
+
+      const patientScope = extractExplicitPatientId(req, { includeBody: true });
+      if (!patientScope.ok) {
+        res.status(patientScope.status).json(patientScope.body);
+        return;
+      }
+
       const { notes } = req.body;
       const { userId, clinicId, role } = req.user!;
 
@@ -103,7 +136,13 @@ export class CoSignatureController {
         return;
       }
 
-      const encounter = await CoSignatureService.rejectCoSignature(id, String(userId), notes);
+      const encounter = await CoSignatureService.rejectCoSignature(
+        id,
+        String(userId),
+        notes,
+        clinicId.toString(),
+        patientScope.patientId
+      );
 
       auditLog({
         action: 'ENCOUNTER_UPDATE',
@@ -118,12 +157,9 @@ export class CoSignatureController {
         .status(200)
         .json({ success: true, message: 'Encounter returned for revision', data: encounter });
     } catch (error) {
-      res
-        .status(400)
-        .json({
-          success: false,
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      const status = message === 'Encounter not found' ? 404 : 400;
+      res.status(status).json({ success: false, message });
     }
   }
 }

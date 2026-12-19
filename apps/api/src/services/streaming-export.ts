@@ -22,6 +22,7 @@ export interface StreamingExportOptions {
   dateTo?: Date;
   /** #2055 — Abort signal propagated from the HTTP request so cancelled exports stop work. */
   signal?: AbortSignal;
+  onBeforeEnd?: (stats: { recordCount: number }) => Promise<void>;
 }
 
 /**
@@ -177,6 +178,7 @@ export async function streamPatientExport(
     // #1072 — batchSize on the cursor limits Mongoose's internal document buffer
     cursor = PatientModel.find(filter).lean().cursor({ batchSize: BATCH_SIZE });
 
+    let processed = 0;
     if (format === 'csv') {
       const headers = [
         'systemId',
@@ -197,7 +199,6 @@ export async function streamPatientExport(
       res.setHeader('Transfer-Encoding', 'chunked');
       transform.pipe(res);
 
-      let processed = 0;
       for await (const doc of cursor) {
         throwIfAborted(abortSignal);
         transform.write([sanitize(doc as Record<string, any>)]);
@@ -207,14 +208,18 @@ export async function streamPatientExport(
           updateJobProgress(jobId, { processed });
         }
       }
-      transform.end();
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      await new Promise<void>((resolve) => {
+        res.once('finish', resolve);
+        transform.end();
+      });
     } else {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Content-Disposition', 'attachment; filename="patients-export.json"');
       res.setHeader('Transfer-Encoding', 'chunked');
 
       res.write('[\n');
-      let processed = 0;
       let first = true;
       for await (const doc of cursor) {
         throwIfAborted(abortSignal);
@@ -227,6 +232,9 @@ export async function streamPatientExport(
         }
       }
       res.write('\n]');
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      res.end();
     }
 
     throwIfAborted(abortSignal);
@@ -276,6 +284,7 @@ export async function streamPaymentExport(
 
     cursor = PaymentRecordModel.find(filter).lean().cursor({ batchSize: BATCH_SIZE });
 
+    let processed = 0;
     if (format === 'csv') {
       const headers = [
         'id',
@@ -296,7 +305,6 @@ export async function streamPaymentExport(
       res.setHeader('Transfer-Encoding', 'chunked');
       transform.pipe(res);
 
-      let processed = 0;
       for await (const doc of cursor) {
         throwIfAborted(abortSignal);
         transform.write([sanitize(doc as Record<string, any>)]);
@@ -305,14 +313,18 @@ export async function streamPaymentExport(
           updateJobProgress(jobId, { processed });
         }
       }
-      transform.end();
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      await new Promise<void>((resolve) => {
+        res.once('finish', resolve);
+        transform.end();
+      });
     } else {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Content-Disposition', 'attachment; filename="payments-export.json"');
       res.setHeader('Transfer-Encoding', 'chunked');
 
       res.write('[\n');
-      let processed = 0;
       let first = true;
       for await (const doc of cursor) {
         throwIfAborted(abortSignal);
@@ -325,6 +337,9 @@ export async function streamPaymentExport(
         }
       }
       res.write('\n]');
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      res.end();
     }
 
     throwIfAborted(abortSignal);
@@ -350,7 +365,11 @@ export async function streamPaymentExport(
 // ── Research export ────────────────────────────────────────────────────────────
 export async function streamResearchExport(
   res: Response,
-  options: { jobId: string; signal?: AbortSignal }
+  options: {
+    jobId: string;
+    signal?: AbortSignal;
+    onBeforeEnd?: (stats: { recordCount: number }) => Promise<void>;
+  }
 ): Promise<void> {
   const { jobId } = options;
   const { signal, cleanup } = createRequestAbortSignal(res);
@@ -408,6 +427,7 @@ export async function streamResearchExport(
 
     throwIfAborted(abortSignal);
     res.write('\n  ]\n}');
+    await options.onBeforeEnd?.({ recordCount: processed });
     updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
     res.end();
   } catch (error) {

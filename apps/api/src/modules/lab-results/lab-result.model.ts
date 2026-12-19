@@ -2,10 +2,11 @@ import { Schema, model, models } from 'mongoose';
 
 export interface LabResultEntry {
   parameter: string;
+  name?: string;
   value: string;
-  unit: string;
-  referenceRange: string;
-  flag?: 'H' | 'L' | 'HH' | 'LL' | 'N';
+  unit?: string;
+  referenceRange?: string;
+  flag?: 'H' | 'L' | 'HH' | 'LL' | 'N' | 'normal' | 'high' | 'low' | 'critical';
 }
 
 export interface ILabResult {
@@ -33,10 +34,14 @@ export interface ILabResult {
 const labResultEntrySchema = new Schema<LabResultEntry>(
   {
     parameter: { type: String, required: true },
+    name: { type: String, required: false },
     value: { type: String, required: true },
-    unit: { type: String, required: true },
-    referenceRange: { type: String, required: true },
-    flag: { type: String, enum: ['H', 'L', 'HH', 'LL', 'N'] },
+    unit: { type: String, required: false },
+    referenceRange: { type: String, required: false },
+    flag: {
+      type: String,
+      enum: ['H', 'L', 'HH', 'LL', 'N', 'normal', 'high', 'low', 'critical'],
+    },
   },
   { _id: false }
 );
