@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import { getJobProgress, BatchProgress } from '@api/services/batch-queue';
+import { logger } from '@api/utils/logger';
 
 interface ProgressEvent {
   jobId: string;
@@ -11,6 +12,7 @@ interface ProgressEvent {
 class ProgressTracker {
   private clients: Map<string, Set<Response>> = new Map();
   private intervals: Map<string, NodeJS.Timeout> = new Map();
+  private cleanupTimers: Map<string, NodeJS.Timeout> = new Map();
 
   subscribe(jobId: string, res: Response): void {
     if (!this.clients.has(jobId)) {
@@ -34,9 +36,13 @@ class ProgressTracker {
       this.intervals.set(jobId, interval);
     }
 
-    res.on('close', () => {
+    const handleDisconnect = (): void => {
       this.unsubscribe(jobId, res);
-    });
+    };
+
+    res.on('close', handleDisconnect);
+    res.on('aborted', handleDisconnect);
+    res.on('error', handleDisconnect);
   }
 
   unsubscribe(jobId: string, res: Response): void {
@@ -50,8 +56,18 @@ class ProgressTracker {
           clearInterval(interval);
           this.intervals.delete(jobId);
         }
+        const cleanupTimer = this.cleanupTimers.get(jobId);
+        if (cleanupTimer) {
+          clearTimeout(cleanupTimer);
+          this.cleanupTimers.delete(jobId);
+        }
       }
     }
+  }
+
+  cancelJob(jobId: string): void {
+    this.cleanup(jobId);
+    logger.info('Report job cancelled; progress tracking cleaned up');
   }
 
   broadcastProgress(jobId: string): void {
@@ -84,9 +100,13 @@ class ProgressTracker {
     }
 
     if (progress.status === 'completed' || progress.status === 'failed') {
-      setTimeout(() => {
-        this.cleanup(jobId);
-      }, 5000);
+      if (!this.cleanupTimers.has(jobId)) {
+        const timer = setTimeout(() => {
+          this.cleanupTimers.delete(jobId);
+          this.cleanup(jobId);
+        }, 5000);
+        this.cleanupTimers.set(jobId, timer);
+      }
     }
   }
 
@@ -94,7 +114,11 @@ class ProgressTracker {
     const clients = this.clients.get(jobId);
     if (clients) {
       for (const client of clients) {
-        client.end();
+        try {
+          client.end();
+        } catch (error) {
+          // Ignore errors while closing already-terminated clients
+        }
       }
     }
     this.clients.delete(jobId);
@@ -104,6 +128,12 @@ class ProgressTracker {
       clearInterval(interval);
       this.intervals.delete(jobId);
     }
+
+    const cleanupTimer = this.cleanupTimers.get(jobId);
+    if (cleanupTimer) {
+      clearTimeout(cleanupTimer);
+      this.cleanupTimers.delete(jobId);
+    }
   }
 }
 
@@ -111,4 +141,8 @@ export const progressTracker = new ProgressTracker();
 
 export function streamProgress(jobId: string, res: Response): void {
   progressTracker.subscribe(jobId, res);
+}
+
+export function cancelProgressTracking(jobId: string): void {
+  progressTracker.cancelJob(jobId);
 }

@@ -29,6 +29,15 @@ Machine credentials for integrations such as FHIR clients. Admins can create, sc
 | `GET` | `/api/v1/api-keys/:id/usage` | `CLINIC_ADMIN`, `SUPER_ADMIN` |
 | `GET` | `/api/v1/api-keys/:id/analytics` | `CLINIC_ADMIN`, `SUPER_ADMIN` |
 
+## Scope semantics
+
+API keys carry an explicit list of scopes. Scope checks are enforced per endpoint and per resource group:
+
+- **Legacy broad scopes** (for example, a wildcard or legacy read/write scope) are limited to the resource group they were issued for. They no longer grant access to endpoints outside that group, including newly added endpoints.
+- **Newly added endpoints** require an explicit scope matching the endpoint's resource group. A key without that explicit scope is rejected with `403`, even if it holds a broad legacy scope.
+- **Malformed scopes** (unknown scope names, empty entries, or values that do not match the supported scope format) are rejected at key creation and update time with `400`; keys are never stored with invalid scopes.
+- Scope checks are evaluated before any data access, and all key operations remain scoped to the owning clinic.
+
 ## Roles
 
 Roles referenced by this module: `CLINIC_ADMIN`, `SUPER_ADMIN`.
