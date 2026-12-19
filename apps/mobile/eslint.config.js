@@ -1,11 +1,9 @@
-import js from '@eslint/js';
+import baseConfig from '@health-watchers/config/eslint-config';
 
 export default [
-  js.configs.recommended,
+  ...baseConfig,
   {
-    files: ['src/**/*.{ts,tsx}'],
-    rules: {
-      'no-undef': 'error',
-    },
+    // Mobile: React Native and Expo specific rules
+    ignores: ['dist/**', 'node_modules/**', '.expo/**', 'build/**'],
   },
 ];

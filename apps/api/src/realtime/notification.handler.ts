@@ -4,6 +4,7 @@
  * Issue #1234
  */
 
+import { randomUUID } from 'crypto';
 import { emitToClinic, emitToUser } from './socket';
 
 export interface NotificationEvent {
@@ -40,7 +41,7 @@ export class NotificationHandler {
     }
   ): void {
     const notification: NotificationEvent = {
-      id: `notif_${Date.now()}_${Math.random()}`,
+      id: randomUUID(),
       type: 'data_change',
       resourceType: data.resourceType,
       resourceId: data.resourceId,
@@ -77,7 +78,7 @@ export class NotificationHandler {
     }
   ): void {
     const notification: NotificationEvent = {
-      id: `notif_${Date.now()}_${Math.random()}`,
+      id: randomUUID(),
       type: 'appointment_update',
       resourceType: 'appointment',
       resourceId: data.appointmentId,
@@ -121,7 +122,7 @@ export class NotificationHandler {
     }
   ): void {
     const notification: NotificationEvent = {
-      id: `alert_${Date.now()}_${Math.random()}`,
+      id: randomUUID(),
       type: 'alert',
       resourceType: data.resourceType || 'system',
       resourceId: data.resourceId || '',
@@ -157,7 +158,7 @@ export class NotificationHandler {
     }
   ): void {
     const notification: NotificationEvent = {
-      id: `reminder_${Date.now()}_${Math.random()}`,
+      id: randomUUID(),
       type: 'alert',
       resourceType: 'appointment',
       resourceId: data.appointmentId,
@@ -195,7 +196,7 @@ export class NotificationHandler {
     }
   ): void {
     const notification: NotificationEvent = {
-      id: `lab_${Date.now()}_${Math.random()}`,
+      id: randomUUID(),
       type: 'alert',
       resourceType: 'lab_result',
       resourceId: data.patientId,
@@ -217,6 +218,59 @@ export class NotificationHandler {
     };
 
     emitToUser(userId, 'notification:critical-result', notification);
+  }
+
+  /**
+   * Notify clinic staff of a pre-authorization status change
+   */
+  static notifyPreAuthStatusChange(
+    clinicId: string,
+    data: {
+      preAuthId: string;
+      oldStatus: string;
+      newStatus: string;
+      patientName?: string;
+      changedBy?: string;
+      notifyUsers?: string[];
+    }
+  ): void {
+    const notification: NotificationEvent = {
+      id: randomUUID(),
+      type: 'data_change',
+      resourceType: 'pre_auth',
+      resourceId: data.preAuthId,
+      title: 'Pre-Authorization Status Changed',
+      message: data.patientName
+        ? `Pre-authorization for ${data.patientName} changed from ${data.oldStatus} to ${data.newStatus}`
+        : `Pre-authorization changed from ${data.oldStatus} to ${data.newStatus}`,
+      userId: data.changedBy || 'system',
+      clinicId,
+      severity:
+        data.newStatus === 'denied'
+          ? 'warning'
+          : data.newStatus === 'more-info-needed'
+            ? 'warning'
+            : 'info',
+      timestamp: new Date(),
+      read: false,
+      actionUrl: `/pre-auth/${data.preAuthId}`,
+      metadata: {
+        preAuthId: data.preAuthId,
+        oldStatus: data.oldStatus,
+        newStatus: data.newStatus,
+        patientName: data.patientName,
+        changedBy: data.changedBy,
+      },
+    };
+
+    // Notify specific users or entire clinic
+    if (data.notifyUsers && data.notifyUsers.length > 0) {
+      for (const userId of data.notifyUsers) {
+        emitToUser(userId, 'notification:pre-auth-status', notification);
+      }
+    } else {
+      emitToClinic(clinicId, 'notification:pre-auth-status', notification);
+    }
   }
 
   /**
