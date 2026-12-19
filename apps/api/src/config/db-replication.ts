@@ -99,6 +99,86 @@ export interface ReplicationLagMetrics {
 /**
  * Get current replication lag metrics
  */
+/**
+ * Error codes/messages that indicate a transient replica-set failover
+ * (primary step-down, election in progress, or topology change).
+ */
+const TRANSIENT_FAILOVER_ERROR_CODES = new Set<number>([
+  6, // HostUnreachable
+  7, // HostNotFound
+  89, // NetworkTimeout
+  91, // ShutdownInProgress
+  189, // PrimarySteppedDown
+  10107, // NotWritablePrimary
+  11600, // InterruptedAtShutdown
+  11602, // InterruptedDueToReplStateChange
+  13435, // NotPrimaryNoSecondaryOk
+  13436, // NotPrimaryOrSecondary
+]);
+
+const TRANSIENT_FAILOVER_MESSAGE_PATTERN =
+  /not\s*(writable\s*)?primary|primary\s*stepped\s*down|election\s*in\s*progress|interrupted\s*due\s*to\s*repl|topology\s*was\s*destroyed|server\s*selection\s*timed\s*out|replica\s*set\s*.*(transition|reconfig)/i;
+
+/**
+ * Determine whether an error represents a transient replica-set failover.
+ */
+export function isTransientFailoverError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { code?: unknown; codeName?: unknown; message?: unknown; name?: unknown };
+
+  if (typeof err.code === 'number' && TRANSIENT_FAILOVER_ERROR_CODES.has(err.code)) {
+    return true;
+  }
+
+  if (typeof err.codeName === 'string') {
+    const codeName = err.codeName.toLowerCase();
+    if (
+      codeName === 'notwritableprimary' ||
+      codeName === 'notprimary' ||
+      codeName === 'primarysteppeddown' ||
+      codeName === 'interruptedatShutdown'.toLowerCase() ||
+      codeName === 'interrupteddue toreplstatechange'.replace(/\s+/g, '') ||
+      codeName === 'shutdowninprogress' ||
+      codeName === 'hostunreachable' ||
+      codeName === 'hostnotfound' ||
+      codeName === 'networktimeout'
+    ) {
+      return true;
+    }
+  }
+
+  if (typeof err.message === 'string' && TRANSIENT_FAILOVER_MESSAGE_PATTERN.test(err.message)) {
+    return true;
+  }
+
+  if (typeof err.name === 'string' && /MongoServerSelectionError|MongoNetworkError|MongoTopologyClosedError/i.test(err.name)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Produce a sanitized, log-safe error descriptor.
+ * Strips connection strings, credentials, hosts, and internal identifiers.
+ */
+export function sanitizeReplicationError(error: unknown): {
+  name: string;
+  code?: number | string;
+  transient: boolean;
+} {
+  const err = (error ?? {}) as { name?: unknown; code?: unknown };
+  const name = typeof err.name === 'string' && err.name ? err.name : 'Error';
+  const code =
+    typeof err.code === 'number' || typeof err.code === 'string' ? err.code : undefined;
+
+  return {
+    name,
+    ...(code !== undefined ? { code } : {}),
+    transient: isTransientFailoverError(error),
+  };
+}
+
 export async function getReplicationLagMetrics(): Promise<ReplicationLagMetrics | null> {
   try {
     const db = mongoose.connection.db;
@@ -145,7 +225,12 @@ export async function getReplicationLagMetrics(): Promise<ReplicationLagMetrics 
       timestamp: new Date(),
     };
   } catch (error) {
-    logger.error({ error }, 'Failed to get replication lag metrics');
+    const sanitized = sanitizeReplicationError(error);
+    if (sanitized.transient) {
+      logger.warn(sanitized, 'Replication lag metrics temporarily unavailable during failover');
+    } else {
+      logger.error(sanitized, 'Failed to get replication lag metrics');
+    }
     return null;
   }
 }
@@ -207,7 +292,12 @@ export async function monitorConsistency(): Promise<ConsistencyMetrics | null> {
       timestamp: new Date(),
     };
   } catch (error) {
-    logger.error({ error }, 'Failed to monitor consistency');
+    const sanitized = sanitizeReplicationError(error);
+    if (sanitized.transient) {
+      logger.warn(sanitized, 'Consistency monitoring temporarily unavailable during failover');
+    } else {
+      logger.error(sanitized, 'Failed to monitor consistency');
+    }
     return null;
   }
 }
@@ -226,32 +316,90 @@ export interface FailoverTestResult {
   timestamp: Date;
 }
 
-export async function testFailover(): Promise<FailoverTestResult> {
+export interface FailoverTestOptions {
+  /** Number of attempts for the replica set status call before giving up. */
+  maxAttempts?: number;
+  /** Base delay (ms) between retries; grows linearly per attempt. */
+  retryDelayMs?: number;
+}
+
+const DEFAULT_FAILOVER_MAX_ATTEMPTS = 3;
+const DEFAULT_FAILOVER_RETRY_DELAY_MS = 250;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Fetch replica set status, retrying transient failover errors.
+ * Returns null when status cannot be obtained after all attempts.
+ */
+async function fetchReplicaSetStatusWithRetry(
+  db: NonNullable<typeof mongoose.connection.db>,
+  maxAttempts: number,
+  retryDelayMs: number
+): Promise<any | null> {
+  let lastError: unknown = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const status = await db.admin().replSetGetStatus();
+      if (status) return status;
+      lastError = new Error('Unable to get replica set status');
+    } catch (error) {
+      lastError = error;
+      if (!isTransientFailoverError(error)) {
+        throw error;
+      }
+      logger.warn(
+        { ...sanitizeReplicationError(error), attempt, maxAttempts },
+        'Transient replica-set failover error while fetching status'
+      );
+    }
+
+    if (attempt < maxAttempts) {
+      await delay(retryDelayMs * attempt);
+    }
+  }
+
+  if (lastError) {
+    logger.warn(
+      { ...sanitizeReplicationError(lastError), maxAttempts },
+      'Replica set status unavailable after retries'
+    );
+  }
+  return null;
+}
+
+export async function testFailover(options: FailoverTestOptions = {}): Promise<FailoverTestResult> {
   const start = Date.now();
   const db = mongoose.connection.db;
-  const results = {
+  const maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_FAILOVER_MAX_ATTEMPTS);
+  const retryDelayMs = Math.max(0, options.retryDelayMs ?? DEFAULT_FAILOVER_RETRY_DELAY_MS);
+  const results: FailoverTestResult = {
     success: true,
     replicationDelay: 0,
-    members: [] as Array<{
-      host: string;
-      accessible: boolean;
-      responseTimeMs: number;
-    }>,
+    members: [],
     timestamp: new Date(),
   };
 
   try {
     if (!db) throw new Error('Database not connected');
 
-    const status = await db.admin().replSetGetStatus();
-    if (!status) throw new Error('Unable to get replica set status');
+    const status = await fetchReplicaSetStatusWithRetry(db, maxAttempts, retryDelayMs);
+    if (!status) {
+      results.success = false;
+      results.replicationDelay = Date.now() - start;
+      return results;
+    }
 
     // Test each member
     for (const member of status.members || []) {
       const memberStart = Date.now();
+      let memberConnection: mongoose.Mongoose | null = null;
       try {
         const memberUri = `mongodb://${member.name.split(':')[0]}:27017/admin`;
-        const memberConnection = new mongoose.Mongoose();
+        memberConnection = new mongoose.Mongoose();
 
         await memberConnection.connect(memberUri, {
           connectTimeoutMS: 5000,
@@ -264,8 +412,6 @@ export async function testFailover(): Promise<FailoverTestResult> {
           accessible: true,
           responseTimeMs,
         });
-
-        await memberConnection.disconnect();
       } catch (error) {
         const responseTimeMs = Date.now() - memberStart;
         results.members.push({
@@ -274,17 +420,35 @@ export async function testFailover(): Promise<FailoverTestResult> {
           responseTimeMs,
         });
         results.success = false;
+        logger.warn(
+          { ...sanitizeReplicationError(error), member: member.name },
+          'Replica set member unreachable during failover test'
+        );
+      } finally {
+        if (memberConnection) {
+          try {
+            await memberConnection.disconnect();
+          } catch {
+            // Ignore disconnect errors during failover test cleanup
+          }
+        }
       }
     }
 
     results.replicationDelay = Date.now() - start;
   } catch (error) {
-    logger.error({ error }, 'Failover test failed');
+    const sanitized = sanitizeReplicationError(error);
+    if (sanitized.transient) {
+      logger.warn(sanitized, 'Failover test interrupted by transient replica-set change');
+    } else {
+      logger.error(sanitized, 'Failover test failed');
+    }
     results.success = false;
   }
 
   return results;
 }
+>>>> End of file
 
 /**
  * Configure read preferences on connection
@@ -337,7 +501,12 @@ export function startReplicationMonitoring(intervalMs: number = 30000): void {
         );
       }
     } catch (error) {
-      logger.error({ error }, 'Replication monitoring error');
+      const sanitized = sanitizeReplicationError(error);
+      if (sanitized.transient) {
+        logger.warn(sanitized, 'Replication monitoring skipped during failover');
+      } else {
+        logger.error(sanitized, 'Replication monitoring error');
+      }
     }
   }, intervalMs);
 
@@ -369,12 +538,24 @@ export async function getReplicationHealthStatus(): Promise<ReplicationHealthSta
   const issues: string[] = [];
   let status: 'healthy' | 'degraded' | 'critical' = 'healthy';
 
-  if (!consistency?.isHealthy) {
+  // Transient failover: status could not be retrieved at all. Report degraded
+  // rather than critical so callers can retry instead of surfacing a 500.
+  if (!consistency) {
+    issues.push('Replication status temporarily unavailable');
+    return {
+      status: 'degraded',
+      lagMetrics,
+      consistency,
+      issues,
+    };
+  }
+
+  if (!consistency.isHealthy) {
     issues.push('Consistency check failed');
     status = 'critical';
   }
 
-  if (!consistency?.primaryHealth) {
+  if (!consistency.primaryHealth) {
     issues.push('No primary available');
     status = 'critical';
   }
@@ -384,7 +565,7 @@ export async function getReplicationHealthStatus(): Promise<ReplicationHealthSta
     status = status === 'critical' ? 'critical' : 'degraded';
   }
 
-  if (consistency && consistency.healthyMembers < 3) {
+  if (consistency.healthyMembers < 3) {
     issues.push(`Only ${consistency.healthyMembers} healthy members`);
     status = status === 'critical' ? 'critical' : 'degraded';
   }

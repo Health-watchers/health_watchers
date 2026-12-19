@@ -141,3 +141,59 @@ export function requireRoles(...roles: AppRole[]) {
     return next();
   };
 }
+
+export interface CurrentUserAuthorization {
+  userId: string;
+  role: AppRole;
+  clinicId: string;
+  isSuperAdmin: boolean;
+}
+
+/**
+ * Re-reads the authenticated user's current role and clinic membership from the
+ * database, scoped to the request clinic. This must be called at the point of
+ * authorization (not cached across the request) so that a role change or clinic
+ * reassignment that happens while a request is in flight cannot authorize an
+ * action the user is no longer permitted to perform.
+ *
+ * Returns `null` when the user no longer exists, has no active membership in the
+ * request clinic, or the request clinic does not match the user's membership.
+ */
+export async function loadCurrentUserAuthorization(
+  req: Request
+): Promise<CurrentUserAuthorization | null> {
+  const userId = req.user?.userId;
+  const requestClinicId = req.user?.clinicId;
+  if (!userId || !requestClinicId) {
+    return null;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      role: true,
+      clinicId: true,
+      isSuperAdmin: true,
+      isActive: true,
+    },
+  });
+
+  if (!user || user.isActive === false) {
+    return null;
+  }
+
+  const isSuperAdmin = user.isSuperAdmin === true || user.role === 'SUPER_ADMIN';
+
+  // Non-super-admins must still belong to the clinic the request was scoped to.
+  if (!isSuperAdmin && user.clinicId !== requestClinicId) {
+    return null;
+  }
+
+  return {
+    userId: user.id,
+    role: user.role as AppRole,
+    clinicId: isSuperAdmin ? requestClinicId : (user.clinicId as string),
+    isSuperAdmin,
+  };
+}
