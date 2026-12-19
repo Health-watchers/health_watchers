@@ -20,6 +20,7 @@ export interface StreamingExportOptions {
   format: 'json' | 'csv' | 'xlsx';
   dateFrom?: Date;
   dateTo?: Date;
+  onBeforeEnd?: (stats: { recordCount: number }) => Promise<void>;
 }
 
 function sanitize(doc: Record<string, any>): Record<string, any> {
@@ -90,6 +91,7 @@ export async function streamPatientExport(
     // #1072 — batchSize on the cursor limits Mongoose's internal document buffer
     const cursor = PatientModel.find(filter).lean().cursor({ batchSize: BATCH_SIZE });
 
+    let processed = 0;
     if (format === 'csv') {
       const headers = [
         'systemId',
@@ -110,7 +112,6 @@ export async function streamPatientExport(
       res.setHeader('Transfer-Encoding', 'chunked');
       transform.pipe(res);
 
-      let processed = 0;
       for await (const doc of cursor) {
         transform.write([sanitize(doc as Record<string, any>)]);
         processed++;
@@ -119,14 +120,18 @@ export async function streamPatientExport(
           updateJobProgress(jobId, { processed });
         }
       }
-      transform.end();
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      await new Promise<void>((resolve) => {
+        res.once('finish', resolve);
+        transform.end();
+      });
     } else {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Content-Disposition', 'attachment; filename="patients-export.json"');
       res.setHeader('Transfer-Encoding', 'chunked');
 
       res.write('[\n');
-      let processed = 0;
       let first = true;
       for await (const doc of cursor) {
         if (!first) res.write(',\n');
@@ -138,17 +143,17 @@ export async function streamPatientExport(
         }
       }
       res.write('\n]');
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      res.end();
     }
-
-    updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
-    res.end();
   } catch (error) {
     logger.error({ jobId, error }, 'Patient export failed');
     updateJobProgress(jobId, {
       status: 'failed',
       error: error instanceof Error ? error.message : 'Unknown error',
     });
-    if (!res.headersSent) res.status(500).json({ error: 'Export failed' });
+    throw error;
   }
 }
 
@@ -172,6 +177,7 @@ export async function streamPaymentExport(
 
     const cursor = PaymentRecordModel.find(filter).lean().cursor({ batchSize: BATCH_SIZE });
 
+    let processed = 0;
     if (format === 'csv') {
       const headers = [
         'id',
@@ -192,7 +198,6 @@ export async function streamPaymentExport(
       res.setHeader('Transfer-Encoding', 'chunked');
       transform.pipe(res);
 
-      let processed = 0;
       for await (const doc of cursor) {
         transform.write([sanitize(doc as Record<string, any>)]);
         processed++;
@@ -200,14 +205,18 @@ export async function streamPaymentExport(
           updateJobProgress(jobId, { processed });
         }
       }
-      transform.end();
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      await new Promise<void>((resolve) => {
+        res.once('finish', resolve);
+        transform.end();
+      });
     } else {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Content-Disposition', 'attachment; filename="payments-export.json"');
       res.setHeader('Transfer-Encoding', 'chunked');
 
       res.write('[\n');
-      let processed = 0;
       let first = true;
       for await (const doc of cursor) {
         if (!first) res.write(',\n');
@@ -219,24 +228,24 @@ export async function streamPaymentExport(
         }
       }
       res.write('\n]');
+      await options.onBeforeEnd?.({ recordCount: processed });
+      updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
+      res.end();
     }
-
-    updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
-    res.end();
   } catch (error) {
     logger.error({ jobId, error }, 'Payment export failed');
     updateJobProgress(jobId, {
       status: 'failed',
       error: error instanceof Error ? error.message : 'Unknown error',
     });
-    if (!res.headersSent) res.status(500).json({ error: 'Export failed' });
+    throw error;
   }
 }
 
 // ── Research export ────────────────────────────────────────────────────────────
 export async function streamResearchExport(
   res: Response,
-  options: { jobId: string }
+  options: { jobId: string; onBeforeEnd?: (stats: { recordCount: number }) => Promise<void> }
 ): Promise<void> {
   const { jobId } = options;
 
@@ -287,6 +296,7 @@ export async function streamResearchExport(
     }
 
     res.write('\n  ]\n}');
+    await options.onBeforeEnd?.({ recordCount: processed });
     updateJobProgress(jobId, { processed: totalRecords, status: 'completed' });
     res.end();
   } catch (error) {
@@ -295,6 +305,6 @@ export async function streamResearchExport(
       status: 'failed',
       error: error instanceof Error ? error.message : 'Unknown error',
     });
-    if (!res.headersSent) res.status(500).json({ error: 'Export failed' });
+    throw error;
   }
 }
