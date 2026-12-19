@@ -158,9 +158,13 @@ export const validateApiKeyScopes = (req: Request, res: Response, next: NextFunc
 
   const path = fullPath(req);
   const method = req.method;
-  const scopes = apiKey.scopes ?? [];
+  const scopes = Array.isArray(apiKey.scopes) ? apiKey.scopes : [];
 
-  const allowed = scopes.some((scope) => scopeGrantsAccess(scope, path, method));
+  // #2053 — deny by default. Only well-formed string scopes are considered;
+  // malformed/unknown entries are ignored (never treated as wildcards).
+  const allowed = scopes.some(
+    (scope) => typeof scope === 'string' && scope.trim().length > 0 && scopeGrantsAccess(scope, path, method)
+  );
   if (allowed) return next();
 
   trackApiKeyUsage(apiKey.id, apiKey.clinicId, path, 'rejected');

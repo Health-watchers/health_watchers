@@ -5,6 +5,129 @@ export interface Repository<T, Id = string> {
 }
 
 /**
+ * Minimal shape of an outbox event as persisted by the outbox module.
+ * Only non-PHI, non-secret fields are used to derive the deduplication key.
+ */
+export interface OutboxEventLike {
+  eventType?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  entityVersion?: string | number | null;
+  clinicId?: string | null;
+  payload?: Record<string, unknown> | null;
+  deduplicationKey?: string | null;
+}
+
+/**
+ * Minimal model interface required by `upsertOutboxEvent`.
+ * Compatible with Mongoose models.
+ */
+export interface OutboxModel<T> {
+  updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): Promise<unknown>;
+}
+
+/**
+ * Deterministic, order-independent serialization used to hash entity state.
+ * Handles primitives, arrays, plain objects, Dates and null/undefined so the
+ * same logical state always produces the same string.
+ */
+function canonicalize(value: unknown): string {
+  if (value === null || value === undefined) {
+    return 'null';
+  }
+  if (value instanceof Date) {
+    return JSON.stringify(value.toISOString());
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalize(item)).join(',')}]`;
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${canonicalize(record[key])}`)
+      .join(',')}}`;
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return 'null';
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Computes a stable, non-reversible fingerprint of an entity state.
+ * Uses a lightweight FNV-1a hash so no PHI or secrets are persisted in the
+ * deduplication key itself.
+ */
+function hashState(state: unknown): string {
+  const serialized = canonicalize(state);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < serialized.length; i += 1) {
+    hash ^= serialized.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * Builds a deterministic deduplication key for an outbox event from the
+ * entity type, entity id, tenant and entity version/state hash.
+ *
+ * The key never contains PHI or secrets: only identifiers and a one-way hash
+ * of the entity state are included.
+ */
+export function buildOutboxDeduplicationKey(
+  event: OutboxEventLike,
+  state?: unknown,
+): string {
+  const entityType = (event.entityType ?? event.eventType ?? 'unknown').toString().trim();
+  const entityId = (event.entityId ?? '').toString().trim();
+  const clinicId = (event.clinicId ?? '').toString().trim();
+  const version =
+    event.entityVersion !== null && event.entityVersion !== undefined && event.entityVersion !== ''
+      ? String(event.entityVersion)
+      : hashState(state ?? event.payload ?? null);
+
+  return [clinicId, entityType, entityId, version].join(':');
+}
+
+/**
+ * Idempotently enqueues an outbox event. Repeated updates that resolve to the
+ * same deduplication key are collapsed into a single stored event via an
+ * upsert keyed on `deduplicationKey` (backed by a unique index).
+ *
+ * Returns the deduplication key that was written.
+ */
+export async function upsertOutboxEvent<T extends OutboxEventLike>(
+  model: OutboxModel<T>,
+  event: T,
+  state?: unknown,
+): Promise<string> {
+  const deduplicationKey = buildOutboxDeduplicationKey(event, state);
+  const filter: Record<string, unknown> = { deduplicationKey };
+  if (event.clinicId) {
+    filter.clinicId = event.clinicId;
+  }
+
+  await model.updateOne(
+    filter,
+    {
+      $setOnInsert: {
+        ...event,
+        deduplicationKey,
+      },
+    },
+    { upsert: true },
+  );
+
+  return deduplicationKey;
+}
+
+/**
  * Minimal shape of the authenticated caller needed for tenant scoping.
  * Compatible with the API's `req.user` payload.
  */
