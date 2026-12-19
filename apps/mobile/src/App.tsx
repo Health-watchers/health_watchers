@@ -317,3 +317,9 @@ export default function App() {
     </NavigationContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  loading: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' },
+  logoutTab: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  logoutText: { color: '#ef4444', fontSize: 12, fontWeight: '600' },
+});
