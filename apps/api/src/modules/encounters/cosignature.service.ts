@@ -58,9 +58,17 @@ export class CoSignatureService {
     encounterId: string,
     requestingUserId: string,
     targetDoctorId: string,
-    clinicId: string
+    clinicId: string,
+    patientId?: string
   ) {
-    const encounter = await EncounterModel.findById(encounterId);
+    const filter: Record<string, unknown> = {
+      _id: encounterId,
+      clinicId,
+      isActive: true,
+    };
+    if (patientId) filter.patientId = patientId;
+
+    const encounter = await EncounterModel.findOne(filter);
     if (!encounter) throw new Error('Encounter not found');
 
     encounter.status = 'pending_cosignature';
@@ -90,8 +98,18 @@ export class CoSignatureService {
   }
 
   /** Approve co-signature — notifies the requesting doctor */
-  static async approveCoSignature(encounterId: string, doctorId: string, notes?: string) {
-    const encounter = await EncounterModel.findById(encounterId);
+  static async approveCoSignature(
+    encounterId: string,
+    doctorId: string,
+    notes?: string,
+    clinicId?: string,
+    patientId?: string
+  ) {
+    const filter: Record<string, unknown> = { _id: encounterId, isActive: true };
+    if (clinicId) filter.clinicId = clinicId;
+    if (patientId) filter.patientId = patientId;
+
+    const encounter = await EncounterModel.findOne(filter);
     if (!encounter) throw new Error('Encounter not found');
     if (!(encounter as any).requiresCoSignature)
       throw new Error('This encounter does not require co-signature');
@@ -129,8 +147,18 @@ export class CoSignatureService {
   }
 
   /** Reject co-signature — notifies the requesting doctor */
-  static async rejectCoSignature(encounterId: string, doctorId: string, notes: string) {
-    const encounter = await EncounterModel.findById(encounterId);
+  static async rejectCoSignature(
+    encounterId: string,
+    doctorId: string,
+    notes: string,
+    clinicId?: string,
+    patientId?: string
+  ) {
+    const filter: Record<string, unknown> = { _id: encounterId, isActive: true };
+    if (clinicId) filter.clinicId = clinicId;
+    if (patientId) filter.patientId = patientId;
+
+    const encounter = await EncounterModel.findOne(filter);
     if (!encounter) throw new Error('Encounter not found');
     if (!(encounter as any).requiresCoSignature)
       throw new Error('This encounter does not require co-signature');

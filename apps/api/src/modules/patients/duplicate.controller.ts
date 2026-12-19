@@ -31,13 +31,11 @@ export class DuplicateController {
         threshold
       );
       res.status(200).json({ success: true, data: matches, count: matches.length });
-    } catch (error) {
-      res
-        .status(500)
-        .json({
-          success: false,
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+    } catch {
+      res.status(500).json({
+        success: false,
+        message: 'Unable to check for duplicate patients at this time',
+      });
     }
   }
 
@@ -151,13 +149,11 @@ export class DuplicateController {
           data: patient,
           redirected: patient._id.toString() !== req.params.id,
         });
-    } catch (error) {
-      res
-        .status(500)
-        .json({
-          success: false,
-          message: error instanceof Error ? error.message : 'Unknown error',
-        });
+    } catch {
+      res.status(500).json({
+        success: false,
+        message: 'Unable to retrieve patient record at this time',
+      });
     }
   }
 }

@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { Types } from 'mongoose';
 import { MedicationHistoryModel } from './medication-history.model';
 
 /**
@@ -10,19 +11,41 @@ export async function getMyMedications(req: Request, res: Response) {
   const { patientId } = req.user!;
   const { active, startDate, endDate, doctorId, limit = 100 } = req.query;
 
-  const filter: any = { patientId };
+  const filter: Record<string, unknown> = { patientId };
 
-  if (active !== undefined) filter.active = active === 'true';
-  if (doctorId) filter.prescribingDoctorId = doctorId;
-  if (startDate || endDate) {
-    filter.startDate = {};
-    if (startDate) filter.startDate.$gte = new Date(startDate as string);
-    if (endDate) filter.startDate.$lte = new Date(endDate as string);
+  if (active !== undefined) {
+    filter.active = active === 'true';
   }
+  if (doctorId !== undefined) {
+    if (typeof doctorId !== 'string' || !Types.ObjectId.isValid(doctorId)) {
+      return res.status(400).json({ success: false, message: 'Invalid doctorId parameter' });
+    }
+    filter.prescribingDoctorId = doctorId;
+  }
+  if (startDate || endDate) {
+    const range: Record<string, Date> = {};
+    if (startDate) {
+      const parsedStart = new Date(startDate as string);
+      if (Number.isNaN(parsedStart.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid startDate parameter' });
+      }
+      range.$gte = parsedStart;
+    }
+    if (endDate) {
+      const parsedEnd = new Date(endDate as string);
+      if (Number.isNaN(parsedEnd.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid endDate parameter' });
+      }
+      range.$lte = parsedEnd;
+    }
+    filter.startDate = range;
+  }
+
+  const parsedLimit = Math.min(500, Math.max(1, Number(limit) || 100));
 
   const medications = await MedicationHistoryModel.find(filter)
     .sort({ startDate: -1 })
-    .limit(Number(limit))
+    .limit(parsedLimit)
     .populate('prescribingDoctorId', 'name specialty');
 
   return res.json({ success: true, data: medications });
@@ -34,6 +57,10 @@ export async function getMyMedications(req: Request, res: Response) {
 export async function getRefillHistory(req: Request, res: Response) {
   const { patientId } = req.user!;
   const { prescriptionId } = req.params;
+
+  if (!prescriptionId || !Types.ObjectId.isValid(prescriptionId)) {
+    return res.status(400).json({ success: false, message: 'Invalid prescription ID' });
+  }
 
   const medication = await MedicationHistoryModel.findOne({
     _id: prescriptionId,

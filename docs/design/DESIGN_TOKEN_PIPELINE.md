@@ -8,7 +8,7 @@
 
 ## Overview
 
-The web app currently has three separate Tailwind configs (`tailwind.config.js`, `tailwind.config.ts`, `tailwind.config.responsive.js`) and colours are hand-copied from Figma. This creates drift between design and code and duplicates values across web and mobile.
+The web app uses a single Tailwind config (`apps/web/tailwind.config.ts`, which also includes the consolidated responsive touch-target and safe-area utilities) and colours are hand-copied from Figma. This creates drift between design and code and duplicates values across web and mobile.
 
 The goal is a single source of truth — a `packages/design-tokens` package — that designers update via Figma Tokens Studio, and that automatically generates:
 
@@ -197,7 +197,7 @@ const config: Config = {
 export default config;
 ```
 
-The three existing Tailwind configs (`tailwind.config.js`, `tailwind.config.ts`, `tailwind.config.responsive.js`) are removed once all hard-coded hex values in the web app are replaced with token-based class names.
+The existing `apps/web/tailwind.config.ts` is replaced once all hard-coded hex values in the web app are replaced with token-based class names.
 
 ---
 
@@ -298,7 +298,7 @@ Refer to `docs/RESPONSIVE_DESIGN_SYSTEM.md` for the existing responsive variant 
 
 ## Related
 
-- `tailwind.config.js`, `tailwind.config.ts`, `tailwind.config.responsive.js` — existing configs to be consolidated
+- `apps/web/tailwind.config.ts` — single consolidated Tailwind config (with responsive utilities merged)
 - `docs/RESPONSIVE_DESIGN_SYSTEM.md` — responsive variant approach to merge into new config
 - `docs/design/DATA_VISUALIZATION_GUIDELINES.md` — `color.dataviz.*` tokens are defined here
 - `docs/design/MOBILE_SCREENS.md` — mobile screens that consume these tokens
