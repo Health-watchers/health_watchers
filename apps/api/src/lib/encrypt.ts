@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'crypto';
+import { getDynamicEnvVar } from '@api/config/env';
 
 const ALGO = 'aes-256-gcm';
 const IV_LEN = 12;
@@ -22,11 +23,11 @@ const IV_LEN = 12;
  */
 
 function getCurrentVersion(): number {
-  return parseInt(process.env.FIELD_ENCRYPTION_KEY_VERSION ?? '1', 10);
+  return parseInt(getDynamicEnvVar('FIELD_ENCRYPTION_KEY_VERSION') ?? '1', 10);
 }
 
 function getCurrentKey(): Buffer {
-  const hex = process.env.FIELD_ENCRYPTION_KEY ?? '';
+  const hex = getDynamicEnvVar('FIELD_ENCRYPTION_KEY') ?? '';
   if (hex.length !== 64)
     throw new Error('FIELD_ENCRYPTION_KEY must be a 64-char hex string (32 bytes)');
   return Buffer.from(hex, 'hex');
@@ -36,7 +37,7 @@ function getKeyForVersion(version: number): Buffer {
   if (version === getCurrentVersion()) return getCurrentKey();
 
   const envVar = `FIELD_ENCRYPTION_KEY_V${version}`;
-  const hex = process.env[envVar] ?? '';
+  const hex = getDynamicEnvVar(envVar) ?? '';
   if (hex.length !== 64)
     throw new Error(`${envVar} must be a 64-char hex string (32 bytes) for key rotation`);
   return Buffer.from(hex, 'hex');
@@ -103,7 +104,7 @@ export function decrypt(encoded: string): string {
  * correlated with ciphertexts produced by another system.
  */
 function getBlindIndexKey(): Buffer {
-  const hex = process.env.FIELD_ENCRYPTION_BLIND_INDEX_KEY ?? '';
+  const hex = getDynamicEnvVar('FIELD_ENCRYPTION_BLIND_INDEX_KEY') ?? '';
   if (hex.length !== 64)
     throw new Error(
       'FIELD_ENCRYPTION_BLIND_INDEX_KEY must be a 64-char hex string (32 bytes)'

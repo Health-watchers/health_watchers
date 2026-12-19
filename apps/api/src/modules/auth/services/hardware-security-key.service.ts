@@ -7,6 +7,7 @@
 import crypto from 'crypto';
 import { UserModel } from '../models/user.model';
 
+import { env } from '@api/config/env';
 export interface CredentialPublicKey {
   kty: number;
   crv?: number;
@@ -38,9 +39,9 @@ export interface RegistrationChallenge {
 
 export class HardwareSecurityKeyService {
   private readonly challengeExpiryMs = 10 * 60 * 1000; // 10 minutes
-  private readonly rpId = process.env.RP_ID || 'localhost';
+  private readonly rpId = env.RP_ID || 'localhost';
   private readonly rpName = 'Health Watchers';
-  private readonly origin = process.env.WEBAUTHN_ORIGIN || 'http://localhost:3000';
+  private readonly origin = env.WEBAUTHN_ORIGIN || 'http://localhost:3000';
 
   /**
    * Generate registration challenge for WebAuthn

@@ -127,3 +127,41 @@ Use this suite to profile backend latency, frontend interaction cost, and databa
 ### Outputs
 
 Store reports in `performance/reports/` and compare them with `performance/baselines/`.
+
+---
+
+## Frontend Performance Optimization
+
+*Merged from `docs/FRONTEND_PERFORMANCE_OPTIMIZATION.md`.*
+
+Targets:
+
+- Keep route bundles below the configured budget.
+- Lazy-load charts and reporting surfaces (`apps/web/src/lib/codeSplitting.ts`).
+- Cache static assets with long-lived immutable headers.
+- Prefetch only high-confidence next routes.
+- Track Core Web Vitals in production.
+
+## Database Query Optimization
+
+*Merged from `docs/QUERY_OPTIMIZATION.md`.*
+
+Optimization workflow:
+
+1. Capture slow query logs.
+2. Review query plans and missing indexes.
+3. Add compound indexes for tenant-scoped (`clinicId`) filters.
+4. Paginate large lists with stable cursors.
+5. Archive cold PHI records according to retention policy.
+
+## Database Connection Pooling
+
+*Merged from `docs/DATABASE_CONNECTION_POOLING.md`.*
+
+Use bounded pools per service to protect MongoDB during traffic spikes (configured via `MONGODB_POOL_SIZE`, `MONGODB_MIN_POOL_SIZE`, and `MONGODB_SERVER_SELECTION_TIMEOUT_MS` in `apps/api/src/config/db.ts`):
+
+- API services: `maxPoolSize=50`, `minPoolSize=5`
+- Worker services: `maxPoolSize=20`, `minPoolSize=2`
+- Timeout: `serverSelectionTimeoutMS=5000`
+
+Expose pool wait time and checkout failures as Prometheus metrics.

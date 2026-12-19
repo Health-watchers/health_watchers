@@ -114,7 +114,7 @@ export class QRCheckinService {
 
   async generateQRCode(appointmentId: string): Promise<string> {
     const token = this.generateCheckInToken(appointmentId);
-    const qrCodeURL = `${process.env.API_URL || 'http://localhost:3000'}/appointments/check-in/${token.token}`;
+    const qrCodeURL = `${env.API_URL || 'http://localhost:3000'}/appointments/check-in/${token.token}`;
     return qrCodeURL;
   }
 }

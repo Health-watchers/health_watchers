@@ -30,6 +30,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "docs:diagrams": "mkdir -p docs/diagrams/export && for f in docs/diagrams/*.mmd; do npx --yes @mermaid-js/mermaid-cli -i \"$f\" -o \"docs/diagrams/export/$(basename \"$f\" .mmd).svg\"; done",
+    "env:generate": "node scripts/generate-env-docs.mjs",
+    "env:check": "node scripts/generate-env-docs.mjs --check",
     "audit:secrets": "ts-node scripts/audit-secrets.ts",
     "audit:secrets:staged": "ts-node scripts/audit-secrets.ts -- --mode=staged",
     "audit:secrets:full": "ts-node scripts/audit-secrets.ts -- --mode=full",

@@ -184,7 +184,7 @@ router.get('/soroban/config', async (_req, res) => {
     const config = {
       network: stellarConfig.network,
       horizonUrl: stellarConfig.horizonUrl,
-      sorobanRpcUrl: process.env.SOROBAN_RPC_URL || '',
+      sorobanRpcUrl: stellarConfig.sorobanRpcUrl,
       networkPassphrase: getNetworkPassphrase(),
     };
     recordSuccess();

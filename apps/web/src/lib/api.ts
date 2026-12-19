@@ -1,7 +1,7 @@
 import { ApiErrorCode } from '@health-watchers/types';
 import { webConfig } from './config';
 
-if (!process.env.NEXT_PUBLIC_API_URL) {
+if (!webConfig.api.url) {
   console.warn('⚠️ NEXT_PUBLIC_API_URL is not set. API calls may fail.');
 }
 

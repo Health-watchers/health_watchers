@@ -5,6 +5,7 @@ import {
 } from './recurring-payment.service';
 import logger from '../../utils/logger';
 
+import { env } from '@api/config/env';
 /**
  * Builds a deterministic idempotency key for a recurring payment period.
  * A given subscription can only be charged once per billing period, regardless
@@ -68,7 +69,7 @@ export async function processRecurringPayments() {
         const patient = await User.findById(payment.patientId);
 
         if (patient?.email) {
-          const approveUrl = `${process.env.NEXT_PUBLIC_API_URL}/payments/approve/${intentId}`;
+          const approveUrl = `${env.NEXT_PUBLIC_API_URL}/payments/approve/${intentId}`;
           await notifyPatientOfPayment(patient.email, payment.amount, payment.currency, approveUrl);
         }
 

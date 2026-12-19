@@ -82,6 +82,30 @@ const baseConfig = [
       'no-console': 'off',
     },
   },
+  // Centralised environment configuration (issue #1864):
+  // ban direct `process.env` reads outside dedicated config modules.
+  {
+    files: ['apps/*/src/**/*.ts', 'apps/*/src/**/*.tsx'],
+    rules: {
+      'no-process-env': 'error',
+    },
+  },
+  {
+    files: [
+      'apps/api/src/config/**',
+      'apps/stellar-service/src/config.ts',
+      'apps/web/src/lib/config.ts',
+      '**/*.test.ts',
+      '**/*.test.tsx',
+      '**/*.spec.ts',
+      '**/*.spec.tsx',
+      '**/__tests__/**',
+      '**/test-setup.ts',
+    ],
+    rules: {
+      'no-process-env': 'off',
+    },
+  },
   // Type-aware rules (issue #1644). `projectService` picks up each package's
   // own tsconfig.json automatically, so no explicit `project` path is needed
   // here. This has not been run against the full monorepo — it hasn't been

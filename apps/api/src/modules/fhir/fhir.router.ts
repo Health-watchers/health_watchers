@@ -39,6 +39,7 @@ import {
   toVitalSignsObservations,
 } from './fhir.resources';
 
+import { env } from '@api/config/env';
 type FhirResourceType = 'Patient' | 'Encounter' | 'Observation';
 
 const DEFAULT_COUNT = 20;
@@ -64,7 +65,7 @@ const STATUS_TO_ISSUE: Record<number, IssueCode> = {
 
 function baseUrl(req: Request): string {
   return (
-    process.env.FHIR_BASE_URL?.replace(/\/$/, '') ??
+    env.FHIR_BASE_URL?.replace(/\/$/, '') ??
     `${req.protocol}://${req.get('host')}${req.baseUrl}`
   );
 }

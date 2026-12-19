@@ -5,6 +5,7 @@ import { UserModel } from '@api/modules/auth/models/user.model';
 import { enqueue } from '@api/lib/email.service';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 const NOTIFY_WINDOW_HOURS = 48;
 
 /**
@@ -62,7 +63,7 @@ export async function notifyNextOnWaitlist(params: {
 
   // Email notification (stub — no SMS service wired up)
   if (user.email) {
-    const portalUrl = `${process.env.APP_BASE_URL || 'http://localhost:3000'}/portal/appointments`;
+    const portalUrl = `${env.APP_BASE_URL || 'http://localhost:3000'}/portal/appointments`;
     await enqueue(
       user.email,
       'Appointment Slot Available — Health Watchers',

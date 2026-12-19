@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Button, Card, CardHeader, CardTitle, CardContent } from '@/components/ui';
+import { webConfig } from '@/lib/config';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+const API_BASE = webConfig.api.url || 'http://localhost:3001';
 
 const ALL_SCOPES = [
   'patients:read',
