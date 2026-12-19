@@ -13,6 +13,12 @@ export type AuditAction =
   | 'ENCOUNTER_UPDATE'
   | 'PAYMENT_CREATE'
   | 'EXPORT_PATIENT_DATA'
+  | 'EXPORT_BULK_PATIENT_DATA'
+  | 'EXPORT_RESEARCH_DATA'
+  | 'EXPORT_SCHEDULE_CREATED'
+  | 'EXPORT_SCHEDULE_UPDATED'
+  | 'EXPORT_SCHEDULE_DELETED'
+  | 'EXPORT_SCHEDULE_RUN'
   | 'ALLERGY_CREATE'
   | 'ALLERGY_UPDATE'
   | 'ALLERGY_DELETE'
@@ -114,6 +120,12 @@ const auditLogSchema = new Schema<AuditLog>(
         'ENCOUNTER_UPDATE',
         'PAYMENT_CREATE',
         'EXPORT_PATIENT_DATA',
+        'EXPORT_BULK_PATIENT_DATA',
+        'EXPORT_RESEARCH_DATA',
+        'EXPORT_SCHEDULE_CREATED',
+        'EXPORT_SCHEDULE_UPDATED',
+        'EXPORT_SCHEDULE_DELETED',
+        'EXPORT_SCHEDULE_RUN',
         'ALLERGY_CREATE',
         'ALLERGY_UPDATE',
         'ALLERGY_DELETE',
@@ -201,11 +213,19 @@ auditLogSchema.pre('updateOne', function () {
   throw new Error('Audit logs are immutable and cannot be updated');
 });
 
+auditLogSchema.pre('updateMany', function () {
+  throw new Error('Audit logs are immutable and cannot be updated');
+});
+
 auditLogSchema.pre('findOneAndUpdate', function () {
   throw new Error('Audit logs are immutable and cannot be updated');
 });
 
 auditLogSchema.pre('deleteOne', function () {
+  throw new Error('Audit logs are immutable and cannot be deleted');
+});
+
+auditLogSchema.pre('deleteMany', function () {
   throw new Error('Audit logs are immutable and cannot be deleted');
 });
 

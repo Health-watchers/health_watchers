@@ -42,6 +42,7 @@ export interface PaymentRecord {
   paymentType?: 'immediate' | 'multisig' | 'escrow';
   // Claimable balance expiry notification flag
   claimableExpiryNotificationSent?: boolean;
+  batchId?: string | import('mongoose').Types.ObjectId;
   idempotencyKey?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -94,6 +95,7 @@ const paymentRecordSchema = new Schema<PaymentRecord>(
     paymentType: { type: String, enum: ['immediate', 'multisig', 'escrow'], default: 'immediate' },
     // Claimable balance expiry notification flag
     claimableExpiryNotificationSent: { type: Boolean, default: false, index: true },
+    batchId: { type: Schema.Types.ObjectId, ref: 'BatchPayment', index: true },
     idempotencyKey: { type: String, index: true, sparse: true, unique: true },
   },
   { timestamps: true, versionKey: false }
