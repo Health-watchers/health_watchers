@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { type Patient, formatDate } from '@health-watchers/types';
+// Patient type is re-exported from @health-watchers/api-client for new code;
+// existing import from @health-watchers/types remains for backward compat.
 import {
   ErrorMessage,
   TableSkeleton,
@@ -206,7 +208,7 @@ export default function PatientsClient({ labels }: { labels: Labels }) {
           <Link
             href="/patients/new"
             id="register-new-patient-btn"
-            className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 active:bg-primary-800"
+            className="bg-primary-600 hover:bg-primary-700 focus-visible:ring-primary-500 active:bg-primary-800 inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
           >
             <span aria-hidden="true">+</span>
             {labels.registerNew}
@@ -239,7 +241,7 @@ export default function PatientsClient({ labels }: { labels: Labels }) {
                 onFocus={() => setShowSearchHistory(true)}
                 onBlur={() => setTimeout(() => setShowSearchHistory(false), 200)}
                 placeholder={`${labels.search} by name, ID, or medical condition`}
-                className="focus:border-primary-400 w-full rounded-md border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-700 placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-primary-100 dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400 dark:focus:ring-primary-900/50"
+                className="focus:border-primary-400 focus:ring-primary-100 dark:focus:ring-primary-900/50 w-full rounded-md border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-700 placeholder-neutral-500 focus:outline-none focus:ring-2 dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-100 dark:placeholder-neutral-400"
                 aria-label={labels.search}
               />
               <div className="absolute right-3 top-1/2 flex -translate-y-1/2 gap-2">

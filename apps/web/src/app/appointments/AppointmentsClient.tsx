@@ -3,29 +3,21 @@
 import { useState, useEffect } from 'react';
 import { fetchWithAuth } from '@/lib/auth';
 import { API_V1 } from '@/lib/api';
+import type { AppointmentSchema } from '@health-watchers/api-client';
 
-interface Appointment {
-  _id: string;
-  patientId: string;
-  doctorId: string;
-  scheduledAt: string;
-  duration: number;
-  type: string;
-  status: 'scheduled' | 'confirmed' | 'cancelled' | 'completed' | 'no-show' | 'patient_arrived';
-  chiefComplaint?: string;
-  isTelemedicine?: boolean;
-  videoRoomUrl?: string;
-}
-
-interface AppointmentDraft {
-  patientId: string;
-  doctorId: string;
-  scheduledAt: string;
-  duration: number;
-  type: string;
-  isTelemedicine: boolean;
-  chiefComplaint: string;
-}
+// AppointmentDraft is a form-input subset of AppointmentSchema used when booking.
+// It omits the server-assigned fields (_id, status, videoRoomUrl) that are not
+// provided by the user at creation time.
+type AppointmentDraft = Pick<
+  AppointmentSchema,
+  | 'patientId'
+  | 'doctorId'
+  | 'scheduledAt'
+  | 'duration'
+  | 'type'
+  | 'isTelemedicine'
+  | 'chiefComplaint'
+>;
 
 interface Labels {
   title: string;
@@ -78,7 +70,7 @@ function formatTime(datetime: string, hour12 = true) {
 }
 
 export default function AppointmentsClient({ labels }: { labels: Labels }) {
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentSchema[]>([]);
   const [loading, setLoading] = useState(true);
   const [anchor, setAnchor] = useState(new Date());
   const [doctorFilter, setDoctorFilter] = useState('');
@@ -92,10 +84,10 @@ export default function AppointmentsClient({ labels }: { labels: Labels }) {
     isTelemedicine: false,
     chiefComplaint: '',
   });
-  const [confirmation, setConfirmation] = useState<Appointment | null>(null);
+  const [confirmation, setConfirmation] = useState<AppointmentSchema | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<AppointmentSchema | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
@@ -153,7 +145,7 @@ export default function AppointmentsClient({ labels }: { labels: Labels }) {
       }
 
       const data = await res.json();
-      const appointment: Appointment = data.data ?? data;
+      const appointment: AppointmentSchema = data.data ?? data;
       setAppointments((prev) => [appointment, ...prev]);
       setConfirmation(appointment);
       setStatusMessage('Appointment created successfully.');
@@ -190,7 +182,7 @@ export default function AppointmentsClient({ labels }: { labels: Labels }) {
     }
   };
 
-  const rescheduleAppointment = async (appointment: Appointment, newDate: string) => {
+  const rescheduleAppointment = async (appointment: AppointmentSchema, newDate: string) => {
     setErrorMessage(null);
     try {
       const res = await fetchWithAuth(
