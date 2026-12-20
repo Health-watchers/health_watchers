@@ -33,6 +33,7 @@ import { runAgingReminders } from '@api/modules/billing/billing-aging';
 import { sendSurveyAssignmentNotifications } from '@api/modules/surveys/survey-assignment-notification-job';
 import { sendTrialExpiryNotifications } from '@api/modules/subscriptions/subscription-trial-expiry-job';
 import { runCacheWarmupJob } from '@api/jobs/handlers/cache-warmup.job';
+import { runEmergencyAccessExpiryJob } from '@api/modules/emergency-access/emergency-access-expiry-job';
 
 export const JOB_DEFINITIONS: JobDefinition[] = [
   {
@@ -209,6 +210,13 @@ export const JOB_DEFINITIONS: JobDefinition[] = [
     description: 'Warm the Redis cache for recently active clinics once per deploy (#1803)',
     handler: () => runCacheWarmupJob(),
     idempotencyKey: (scheduledFor: Date) => `cache-warmup:${scheduledFor.toISOString().slice(0, 10)}`,
+  },
+  {
+    name: 'emergency-access-expiry',
+    cron: '* * * * *',
+    description: 'Expire emergency-access grants past their deadline (#2045)',
+    handler: () => runEmergencyAccessExpiryJob(),
+    idempotencyKey: (scheduledFor: Date) => `emergency-access-expiry:${scheduledFor.toISOString().slice(0, 16)}`,
   },
 ];
 
