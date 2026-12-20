@@ -71,12 +71,21 @@ function extractClinicScope(req: Request): unknown {
 export function clinicScope(req: Request, res: Response, next: NextFunction): void {
   const rawScope = extractClinicScope(req);
 
-  if (typeof rawScope !== 'string' || rawScope.trim().length === 0) {
+  if (typeof rawScope !== 'string') {
     sendApiError(res, 403, 'Missing or invalid clinic scope');
     return;
   }
 
-  req.clinicId = rawScope;
+  const normalizedScope = rawScope.trim();
+  if (normalizedScope.length === 0) {
+    sendApiError(res, 403, 'Missing or invalid clinic scope');
+    return;
+  }
+
+  // The clinic tenant is derived exclusively from the authenticated claim.
+  // Client-supplied identifiers (query/body/params) are never consulted, so
+  // they cannot override or substitute for the authenticated scope.
+  req.clinicId = normalizedScope;
   next();
 }
 
@@ -197,6 +206,77 @@ describe('clinicScope middleware', () => {
     clinicScope(req, res, next);
 
     expect(req.clinicId).toBe('clinic-456');
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(mockedSendApiError).not.toHaveBeenCalled();
+  });
+
+  it('trims surrounding whitespace from the authenticated clinic scope', () => {
+    const req = createRequest({ user: { clinicId: '  clinic-789  ' } });
+    const res = createResponse();
+    const next = jest.fn() as unknown as NextFunction;
+
+    clinicScope(req, res, next);
+
+    expect(req.clinicId).toBe('clinic-789');
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(mockedSendApiError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an array', ['clinic-123']],
+    ['an object', { id: 'clinic-123' }],
+    ['a boolean', true],
+    ['null', null],
+  ])('responds with 403 when the clinic scope is %s', (_label, value) => {
+    const req = createRequest({ user: { clinicId: value } });
+    const res = createResponse();
+    const next = jest.fn() as unknown as NextFunction;
+
+    clinicScope(req, res, next);
+
+    expect(mockedSendApiError).toHaveBeenCalledWith(
+      res,
+      403,
+      expect.any(String),
+    );
+    expect(next).not.toHaveBeenCalled();
+    expect(req.clinicId).toBeUndefined();
+  });
+
+  it('ignores client-supplied clinic identifiers when the authenticated claim is missing', () => {
+    const req = createRequest({
+      user: {},
+      query: { clinicId: 'attacker-clinic' },
+      body: { clinicId: 'attacker-clinic' },
+      params: { clinicId: 'attacker-clinic' },
+    } as unknown as Partial<Request>);
+    const res = createResponse();
+    const next = jest.fn() as unknown as NextFunction;
+
+    clinicScope(req, res, next);
+
+    expect(mockedSendApiError).toHaveBeenCalledWith(
+      res,
+      403,
+      expect.any(String),
+    );
+    expect(next).not.toHaveBeenCalled();
+    expect(req.clinicId).toBeUndefined();
+  });
+
+  it('does not let client-supplied clinic identifiers override the authenticated claim', () => {
+    const req = createRequest({
+      user: { clinicId: 'clinic-authenticated' },
+      query: { clinicId: 'attacker-clinic' },
+      body: { clinicId: 'attacker-clinic' },
+      params: { clinicId: 'attacker-clinic' },
+    } as unknown as Partial<Request>);
+    const res = createResponse();
+    const next = jest.fn() as unknown as NextFunction;
+
+    clinicScope(req, res, next);
+
+    expect(req.clinicId).toBe('clinic-authenticated');
     expect(next).toHaveBeenCalledTimes(1);
     expect(mockedSendApiError).not.toHaveBeenCalled();
   });

@@ -8,15 +8,44 @@ interface ProgressEvent {
   timestamp: number;
 }
 
+interface JobProgressLookup {
+  clinicId?: string | null;
+}
+
+/**
+ * Builds a composite tenant+job key so subscriptions and intervals for the
+ * same jobId in different clinics can never collide or cross-broadcast.
+ * Returns null when tenant context is missing or malformed (fail closed).
+ */
+function buildTenantJobKey(clinicId: string | null | undefined, jobId: string): string | null {
+  if (typeof clinicId !== 'string' || typeof jobId !== 'string') return null;
+  const trimmedClinicId = clinicId.trim();
+  const trimmedJobId = jobId.trim();
+  if (!trimmedClinicId || !trimmedJobId) return null;
+  // JSON-encode the tuple to avoid delimiter ambiguity between tenant and job ids.
+  return JSON.stringify([trimmedClinicId, trimmedJobId]);
+}
+
 class ProgressTracker {
   private clients: Map<string, Set<Response>> = new Map();
   private intervals: Map<string, NodeJS.Timeout> = new Map();
 
-  subscribe(jobId: string, res: Response): void {
-    if (!this.clients.has(jobId)) {
-      this.clients.set(jobId, new Set());
+  subscribe(clinicId: string, jobId: string, res: Response): void {
+    const key = buildTenantJobKey(clinicId, jobId);
+    if (!key) {
+      // Fail closed: reject subscriptions without valid tenant context.
+      if (!res.headersSent) {
+        res.status(400).json({ error: 'Missing or invalid tenant context' });
+      } else {
+        res.end();
+      }
+      return;
     }
-    this.clients.get(jobId)!.add(res);
+
+    if (!this.clients.has(key)) {
+      this.clients.set(key, new Set());
+    }
+    this.clients.get(key)!.add(res);
 
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -27,39 +56,50 @@ class ProgressTracker {
 
     res.write('data: {"type":"connected"}\n\n');
 
-    if (!this.intervals.has(jobId)) {
+    if (!this.intervals.has(key)) {
       const interval = setInterval(() => {
-        this.broadcastProgress(jobId);
+        this.broadcastProgress(clinicId, jobId);
       }, 1000);
-      this.intervals.set(jobId, interval);
+      this.intervals.set(key, interval);
     }
 
     res.on('close', () => {
-      this.unsubscribe(jobId, res);
+      this.unsubscribe(clinicId, jobId, res);
     });
   }
 
-  unsubscribe(jobId: string, res: Response): void {
-    const clients = this.clients.get(jobId);
+  unsubscribe(clinicId: string, jobId: string, res: Response): void {
+    const key = buildTenantJobKey(clinicId, jobId);
+    if (!key) return;
+
+    const clients = this.clients.get(key);
     if (clients) {
       clients.delete(res);
       if (clients.size === 0) {
-        this.clients.delete(jobId);
-        const interval = this.intervals.get(jobId);
+        this.clients.delete(key);
+        const interval = this.intervals.get(key);
         if (interval) {
           clearInterval(interval);
-          this.intervals.delete(jobId);
+          this.intervals.delete(key);
         }
       }
     }
   }
 
-  broadcastProgress(jobId: string): void {
-    const progress = getJobProgress(jobId);
+  broadcastProgress(clinicId: string, jobId: string): void {
+    const key = buildTenantJobKey(clinicId, jobId);
+    if (!key) return;
+
+    const clients = this.clients.get(key);
+    if (!clients || clients.size === 0) return;
+
+    const progress = getJobProgress(jobId) as (BatchProgress & JobProgressLookup) | undefined;
     if (!progress) return;
 
-    const clients = this.clients.get(jobId);
-    if (!clients || clients.size === 0) return;
+    // Only emit progress that belongs to the requesting clinic tenant.
+    if (typeof progress.clinicId === 'string' && progress.clinicId.trim() !== clinicId.trim()) {
+      return;
+    }
 
     const event: ProgressEvent = {
       jobId,
@@ -79,36 +119,39 @@ class ProgressTracker {
       try {
         client.write(message);
       } catch (error) {
-        this.unsubscribe(jobId, client);
+        this.unsubscribe(clinicId, jobId, client);
       }
     }
 
     if (progress.status === 'completed' || progress.status === 'failed') {
       setTimeout(() => {
-        this.cleanup(jobId);
+        this.cleanup(clinicId, jobId);
       }, 5000);
     }
   }
 
-  private cleanup(jobId: string): void {
-    const clients = this.clients.get(jobId);
+  private cleanup(clinicId: string, jobId: string): void {
+    const key = buildTenantJobKey(clinicId, jobId);
+    if (!key) return;
+
+    const clients = this.clients.get(key);
     if (clients) {
       for (const client of clients) {
         client.end();
       }
     }
-    this.clients.delete(jobId);
+    this.clients.delete(key);
 
-    const interval = this.intervals.get(jobId);
+    const interval = this.intervals.get(key);
     if (interval) {
       clearInterval(interval);
-      this.intervals.delete(jobId);
+      this.intervals.delete(key);
     }
   }
 }
 
 export const progressTracker = new ProgressTracker();
 
-export function streamProgress(jobId: string, res: Response): void {
-  progressTracker.subscribe(jobId, res);
+export function streamProgress(clinicId: string, jobId: string, res: Response): void {
+  progressTracker.subscribe(clinicId, jobId, res);
 }
