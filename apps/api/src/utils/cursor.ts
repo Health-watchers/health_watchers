@@ -54,6 +54,9 @@ export function decodeCursor(cursor: string): CursorPosition {
 /**
  * Mongo filter selecting documents strictly after `position` in
  * `{ createdAt: -1, _id: -1 }` order (newest first).
+ *
+ * Documents with an equal `createdAt` are ordered by `_id` descending, so
+ * "after" means a smaller `_id` — the tie-breaker direction matches the sort.
  */
 export function afterCursorFilter(position: CursorPosition): Record<string, unknown> {
   const id = new Types.ObjectId(position.id);
@@ -69,6 +72,9 @@ export function afterCursorFilter(position: CursorPosition): Record<string, unkn
  * Mongo filter selecting documents strictly before `position` in
  * `{ createdAt: -1, _id: -1 }` order (newest first) — the mirror of
  * `afterCursorFilter`, used for the `before` cursor parameter.
+ *
+ * Documents with an equal `createdAt` are ordered by `_id` descending, so
+ * "before" means a larger `_id` — the tie-breaker direction matches the sort.
  */
 export function beforeCursorFilter(position: CursorPosition): Record<string, unknown> {
   const id = new Types.ObjectId(position.id);

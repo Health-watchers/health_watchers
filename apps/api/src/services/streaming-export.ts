@@ -89,7 +89,12 @@ export async function streamPatientExport(
     }
 
     // #1072 — batchSize on the cursor limits Mongoose's internal document buffer
-    const cursor = PatientModel.find(filter).lean().cursor({ batchSize: BATCH_SIZE });
+    // #2046 — deterministic ordering with _id tie-breaker so equal timestamps never
+    //         reorder or skip rows across repeated/paginated exports
+    const cursor = PatientModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+      .cursor({ batchSize: BATCH_SIZE });
 
     let processed = 0;
     if (format === 'csv') {
@@ -175,7 +180,12 @@ export async function streamPaymentExport(
       if (options.dateTo) filter.createdAt.$lte = options.dateTo;
     }
 
-    const cursor = PaymentRecordModel.find(filter).lean().cursor({ batchSize: BATCH_SIZE });
+    // #2046 — deterministic ordering with _id tie-breaker so equal timestamps never
+    //         reorder or skip rows across repeated/paginated exports
+    const cursor = PaymentRecordModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+      .cursor({ batchSize: BATCH_SIZE });
 
     let processed = 0;
     if (format === 'csv') {
@@ -254,7 +264,11 @@ export async function streamResearchExport(
     updateJobProgress(jobId, { total: totalRecords, status: 'processing' });
 
     // #1072 — batchSize limits how many documents Mongoose prefetches from MongoDB
-    const cursor = PatientModel.find().lean().cursor({ batchSize: BATCH_SIZE });
+    // #2046 — deterministic ordering with _id tie-breaker for stable pagination
+    const cursor = PatientModel.find()
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+      .cursor({ batchSize: BATCH_SIZE });
 
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', 'attachment; filename="research-export.json"');

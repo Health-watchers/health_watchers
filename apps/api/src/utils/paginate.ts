@@ -59,7 +59,15 @@ export async function paginate<T>(
   options?: PaginateOptions
 ): Promise<{ data: T[]; pagination: PaginationMeta }> {
   const safeQuery = sanitizeQuery(query);
-  const effectiveSort = options?.sort ?? sort;
+  const requestedSort = options?.sort ?? sort;
+  // Append _id as a tiebreaker so skip/limit pagination is deterministic when
+  // the caller's sort key has duplicate values (e.g. equal timestamps).
+  const effectiveSort: Record<string, 1 | -1> = { ...requestedSort };
+  if (!('_id' in effectiveSort)) {
+    const sortKeys = Object.keys(requestedSort);
+    const lastDirection = sortKeys.length > 0 ? requestedSort[sortKeys[sortKeys.length - 1]] : -1;
+    effectiveSort._id = lastDirection;
+  }
   const projection = options?.projection;
   const hint = options?.hint;
 
