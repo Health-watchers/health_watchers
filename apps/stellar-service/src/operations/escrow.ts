@@ -85,8 +85,150 @@ export interface SorobanEscrowActionResult {
 }
 
 /**
+ * Error raised when a Soroban submission ends in an ambiguous state (for
+ * example a timeout response) and reconciliation could not determine whether
+ * the mutating operation was applied on-chain.
+ */
+export class SorobanInvocationTimeoutError extends Error {
+  readonly transactionHash?: string;
+  readonly operation: string;
+  readonly contractId: string;
+
+  constructor(
+    message: string,
+    context: { operation: string; contractId: string; transactionHash?: string }
+  ) {
+    super(message);
+    this.name = 'SorobanInvocationTimeoutError';
+    this.operation = context.operation;
+    this.contractId = context.contractId;
+    this.transactionHash = context.transactionHash;
+  }
+}
+
+interface InFlightInvocation {
+  key: string;
+  promise: Promise<SorobanEscrowActionResult>;
+}
+
+/**
+ * In-flight deduplication registry. Concurrent callers that submit the exact
+ * same mutating operation (same contract, method and normalized arguments)
+ * share a single submission instead of racing each other on-chain.
+ */
+const inFlightInvocations = new Map<string, InFlightInvocation>();
+
+/**
+ * Normalize a ScVal argument into a deterministic string so that logically
+ * identical invocations produce the same idempotency key.
+ */
+function normalizeScVal(value: StellarSdk.xdr.ScVal): string {
+  try {
+    return value.toXDR('base64');
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * Build a deterministic idempotency key for a mutating Soroban invocation.
+ * The key covers the contract, method and every normalized argument (source,
+ * claimant/refunder, amount, asset, timestamps, escrowId, ...).
+ */
+export function buildSorobanIdempotencyKey(
+  contractId: string,
+  method: string,
+  args: StellarSdk.xdr.ScVal[]
+): string {
+  const normalizedArgs = args.map(normalizeScVal).join('|');
+  return `${contractId}::${method}::${normalizedArgs}`;
+}
+
+function isTimeoutLikeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const err = error as { name?: string; message?: string; code?: string | number; status?: number };
+  const message = (err.message ?? '').toLowerCase();
+  const code = String(err.code ?? '').toLowerCase();
+  const name = (err.name ?? '').toLowerCase();
+  return (
+    name.includes('timeout') ||
+    code.includes('timeout') ||
+    code === 'etimedout' ||
+    code === 'econnaborted' ||
+    err.status === 408 ||
+    err.status === 504 ||
+    message.includes('timeout') ||
+    message.includes('timed out') ||
+    message.includes('deadline exceeded')
+  );
+}
+
+/**
+ * Reconcile an ambiguous submission outcome by querying the transaction status
+ * on the Soroban RPC server. Returns the confirmed result when the transaction
+ * was applied, or `null` when it is definitively absent / not applied.
+ */
+async function reconcileSorobanTransaction(
+  server: StellarSdk.SorobanRpc.Server,
+  transactionHash: string | undefined,
+  operation: string,
+  contractId: string
+): Promise<SorobanEscrowActionResult | null> {
+  if (!transactionHash) {
+    return null;
+  }
+
+  try {
+    const response = await server.getTransaction(transactionHash);
+    const status = String((response as { status?: unknown }).status ?? '').toUpperCase();
+
+    if (status === 'SUCCESS') {
+      const ledger = (response as { ledger?: number }).ledger;
+      logger.info(
+        { operation, contractId, transactionHash, status: 'SUCCESS', ledger },
+        'Reconciled Soroban invocation after ambiguous response'
+      );
+      return {
+        transactionHash,
+        status: 'SUCCESS',
+        ledger,
+        returnValue: (response as { returnValue?: unknown }).returnValue,
+      };
+    }
+
+    if (status === 'FAILED') {
+      logger.warn(
+        { operation, contractId, transactionHash, status: 'FAILED' },
+        'Soroban invocation was applied but failed on-chain; not retrying'
+      );
+      return {
+        transactionHash,
+        status: 'FAILED',
+        ledger: (response as { ledger?: number }).ledger,
+      };
+    }
+
+    // NOT_FOUND or still pending: outcome is not yet known.
+    return null;
+  } catch (error) {
+    logger.warn(
+      { operation, contractId, transactionHash, error },
+      'Failed to reconcile Soroban invocation status'
+    );
+    return null;
+  }
+}
+
+/**
  * Build, simulate, assemble, sign and submit a Soroban contract invocation.
  * Simulation failures are surfaced (thrown) without submitting the transaction.
+ *
+ * Mutating invocations are deduplicated by contract, method and normalized
+ * arguments. When a submission ends in an ambiguous timeout response the
+ * transaction status is reconciled before surfacing an error, so the same
+ * mutating operation is never blindly resubmitted.
  */
 async function submitSorobanInvocation(
   server: StellarSdk.SorobanRpc.Server,
@@ -99,61 +241,101 @@ async function submitSorobanInvocation(
   networkPassphrase: string,
   baseFee: string
 ): Promise<SorobanEscrowActionResult> {
-  const sourceAccount = await withHorizonCall(
-    'loadAccount',
-    { sourcePublicKey, operation: `soroban:${method}` },
-    () => horizonServer.loadAccount(sourcePublicKey)
-  );
+  const operation = `soroban:${method}`;
+  const idempotencyKey = buildSorobanIdempotencyKey(contractId, method, args);
 
-  let result: SorobanInvokeResult;
-  try {
-    result = await invokeContract({
-      server,
-      sourceAccount,
-      contractId,
-      method,
-      args,
-      networkPassphrase,
-      baseFee,
-      signerSecret,
-    });
-  } catch (error) {
-    if (error instanceof SorobanSimulationError) {
-      logger.error(
-        {
-          operation: `soroban:${method}`,
-          contractId,
-          error: error.message,
-          details: error.details,
-        },
-        'Soroban simulation failed; transaction not submitted'
-      );
-    } else {
-      logger.error(
-        { operation: `soroban:${method}`, contractId, error },
-        'Soroban invocation failed'
-      );
-    }
-    throw error;
+  const existing = inFlightInvocations.get(idempotencyKey);
+  if (existing) {
+    logger.debug(
+      { operation, contractId },
+      'Coalescing duplicate in-flight Soroban invocation'
+    );
+    return existing.promise;
   }
 
-  logger.info(
-    {
-      operation: `soroban:${method}`,
-      contractId,
+  const run = (async (): Promise<SorobanEscrowActionResult> => {
+    const sourceAccount = await withHorizonCall(
+      'loadAccount',
+      { sourcePublicKey, operation },
+      () => horizonServer.loadAccount(sourcePublicKey)
+    );
+
+    let result: SorobanInvokeResult;
+    try {
+      result = await invokeContract({
+        server,
+        sourceAccount,
+        contractId,
+        method,
+        args,
+        networkPassphrase,
+        baseFee,
+        signerSecret,
+      });
+    } catch (error) {
+      if (error instanceof SorobanSimulationError) {
+        logger.error(
+          {
+            operation,
+            contractId,
+            error: error.message,
+            details: error.details,
+          },
+          'Soroban simulation failed; transaction not submitted'
+        );
+        throw error;
+      }
+
+      if (isTimeoutLikeError(error)) {
+        const timeoutError = error as { transactionHash?: string };
+        const reconciled = await reconcileSorobanTransaction(
+          server,
+          timeoutError.transactionHash,
+          operation,
+          contractId
+        );
+        if (reconciled) {
+          return reconciled;
+        }
+        logger.error(
+          { operation, contractId, transactionHash: timeoutError.transactionHash },
+          'Soroban invocation timed out and could not be reconciled; not retrying'
+        );
+        throw new SorobanInvocationTimeoutError(
+          'Soroban invocation timed out and its outcome could not be reconciled',
+          { operation, contractId, transactionHash: timeoutError.transactionHash }
+        );
+      }
+
+      logger.error({ operation, contractId, error }, 'Soroban invocation failed');
+      throw error;
+    }
+
+    logger.info(
+      {
+        operation,
+        contractId,
+        transactionHash: result.transactionHash,
+        status: result.status,
+        ledger: result.ledger,
+      },
+      'Soroban invocation submitted'
+    );
+
+    return {
       transactionHash: result.transactionHash,
       status: result.status,
       ledger: result.ledger,
-    },
-    'Soroban invocation submitted'
-  );
+      returnValue: result.returnValue,
+    };
+  })();
 
-  return {
-    transactionHash: result.transactionHash,
-    status: result.status,
-    ledger: result.ledger,
-    returnValue: result.returnValue,
-  };
+  inFlightInvocations.set(idempotencyKey, { key: idempotencyKey, promise: run });
+  try {
+    return await run;
+  } finally {
+    inFlightInvocations.delete(idempotencyKey);
+  }
 }
 
 /**
@@ -183,6 +365,18 @@ export async function depositSorobanEscrow(
     { operation: 'depositSorobanEscrow', contractId, amount, claimantPublicKey, refundPublicKey },
     'Invoking Soroban escrow deposit'
   );
+
+  // Validate inputs before any network call so malformed values never reach
+  // simulation or submission.
+  if (!/^-?\d+$/.test(amount)) {
+    throw new Error('Invalid escrow amount: expected an integer string');
+  }
+  if (!Number.isInteger(claimableAfter) || !Number.isInteger(claimableUntil)) {
+    throw new Error('Invalid escrow timestamps: expected integer seconds');
+  }
+  if (claimableUntil <= claimableAfter) {
+    throw new Error('Invalid escrow timestamps: claimableUntil must be after claimableAfter');
+  }
 
   const args = [
     StellarSdk.Address.fromString(sourcePublicKey).toScVal(),
@@ -236,6 +430,10 @@ export async function releaseSorobanEscrow(params: {
     'Invoking Soroban escrow release'
   );
 
+  if (!/^\d+$/.test(escrowId)) {
+    throw new Error('Invalid escrowId: expected an unsigned integer string');
+  }
+
   const args = [
     StellarSdk.Address.fromString(sourcePublicKey).toScVal(),
     StellarSdk.nativeToScVal(BigInt(escrowId), { type: 'u64' }),
@@ -282,6 +480,10 @@ export async function refundSorobanEscrow(params: {
     { operation: 'refundSorobanEscrow', contractId, escrowId },
     'Invoking Soroban escrow refund'
   );
+
+  if (!/^\d+$/.test(escrowId)) {
+    throw new Error('Invalid escrowId: expected an unsigned integer string');
+  }
 
   const args = [
     StellarSdk.Address.fromString(sourcePublicKey).toScVal(),
