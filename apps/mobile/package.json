@@ -25,7 +25,7 @@
     "expo": "^52.0.0",
     "expo-local-authentication": "^15.0.0",
     "expo-notifications": "^0.29.0",
-    "expo-secure-store": "^14.0.0",
+    "expo-secure-store": "^14.2.4",
     "jail-monkey": "^2.8.5",
     "react": "^18.3.1",
     "react-native": "^0.76.0",
