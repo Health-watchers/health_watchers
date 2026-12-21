@@ -1,6 +1,7 @@
 'use client';
 
 import { Button, Input, SearchInput, Select } from '@/components/ui';
+import { isInvertedDateRange } from '@/lib/lab-results/evaluation';
 import { PANEL_OPTIONS } from '@/lib/lab-results/referenceRanges';
 import type { LabPanel, LabResultsFilters, ResultSetStatus } from '@/lib/lab-results/types';
 
@@ -41,6 +42,7 @@ export function LabResultsFilters({
   onReset,
 }: LabResultsFiltersProps) {
   const update = (patch: Partial<LabResultsFilters>) => onChange({ ...filters, ...patch });
+  const invalidRange = isInvertedDateRange(filters);
 
   return (
     <section aria-label="Filter lab results" className="space-y-4">
@@ -76,15 +78,24 @@ export function LabResultsFilters({
           label="Collected from"
           type="date"
           value={filters.dateFrom}
+          max={filters.dateTo || undefined}
           onChange={(event) => update({ dateFrom: event.target.value })}
         />
         <Input
           label="Collected to"
           type="date"
           value={filters.dateTo}
+          min={filters.dateFrom || undefined}
           onChange={(event) => update({ dateTo: event.target.value })}
         />
       </div>
+
+      {invalidRange && (
+        <p role="alert" className="text-danger-600 dark:text-danger-400 text-sm">
+          &ldquo;Collected from&rdquo; is after &ldquo;Collected to&rdquo; — showing all dates
+          until the range is corrected.
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">

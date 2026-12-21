@@ -38,6 +38,15 @@ function normalisedDate(iso: string): string {
   return iso.slice(0, 10);
 }
 
+/**
+ * True when both ends of the collected-date range are set and the range is
+ * inverted (from after to). Callers use this to warn the user instead of
+ * silently returning zero results — see #2076.
+ */
+export function isInvertedDateRange(filters: Pick<LabResultsFilters, 'dateFrom' | 'dateTo'>): boolean {
+  return Boolean(filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo);
+}
+
 /** Flattens result sets into analysable findings, newest first. */
 export function toFindings(sets: readonly LabResultSet[]): LabFinding[] {
   const findings: LabFinding[] = [];
@@ -108,9 +117,14 @@ export function filterFindings(
     if (filters.panel !== 'all' && finding.panel !== filters.panel) return false;
     if (filters.status !== 'all' && finding.status !== filters.status) return false;
 
-    const date = normalisedDate(finding.collectedAt);
-    if (filters.dateFrom && date < filters.dateFrom) return false;
-    if (filters.dateTo && date > filters.dateTo) return false;
+    // An inverted range (from after to) is surfaced as a validation warning by
+    // the filter UI rather than applied here — applying it would silently
+    // return zero results for every finding. See #2076.
+    if (!isInvertedDateRange(filters)) {
+      const date = normalisedDate(finding.collectedAt);
+      if (filters.dateFrom && date < filters.dateFrom) return false;
+      if (filters.dateTo && date > filters.dateTo) return false;
+    }
 
     if (filters.onlyAbnormal && !isAbnormalFlag(finding.flag)) return false;
     if (filters.onlyCritical && !finding.isCritical) return false;
