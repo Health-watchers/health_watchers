@@ -185,6 +185,44 @@ describe('medication reconciliation (#1314)', () => {
     expect(entries.some((entry) => entry.drugName === 'Ibuprofen')).toBe(false);
     expect(unresolvedCount(entries)).toBe(5);
   });
+
+  it('deduplicates duplicate clinic and reported entries and keeps the newest update', () => {
+    const metforminBase = medicationByDrugId('metformin');
+    const staleDup: Medication = {
+      ...metforminBase,
+      id: 'med-dup-stale',
+      dosage: '250 mg',
+      updatedAt: '2026-09-01T00:00:00.000Z',
+    };
+    const newerDup: Medication = {
+      ...metforminBase,
+      id: 'med-dup-new',
+      drugName: '  metformin  ',
+      dosage: '500 mg',
+      updatedAt: '2026-09-25T00:00:00.000Z',
+    };
+
+    const entries = buildReconciliation(
+      [staleDup, newerDup],
+      [
+        {
+          drugName: 'Metformin',
+          dosage: '250 mg',
+          frequency: 'twice_daily',
+          updatedAt: '2026-09-10T00:00:00.000Z',
+        },
+        {
+          drugName: 'metformin',
+          dosage: '500 mg',
+          frequency: 'twice_daily',
+          updatedAt: '2026-09-26T00:00:00.000Z',
+        },
+      ]
+    );
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.status).toBe('match');
+  });
 });
 
 describe('pharmacy export (#1314)', () => {

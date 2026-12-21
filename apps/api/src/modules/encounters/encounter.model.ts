@@ -85,6 +85,10 @@ export interface Encounter {
   followUpDate?: Date;
   aiSummary?: string;
   patientFriendlySummary?: string;
+  dischargeSummary?: string;
+  dischargeSummaryGeneratedAt?: Date;
+  dischargeNotificationSentAt?: Date;
+  completionIdempotencyKey?: string;
   patientNotes?: Array<{ note: string; createdAt: Date }>;
   billing?: BillingInfo;
   attachments?: Attachment[];
@@ -99,6 +103,7 @@ export interface Encounter {
   outcomeNotes?: string;
   followUpRequired?: boolean;
   followUpCompleted?: boolean;
+  followUpReminderSentAt?: Date;
   followUpEncounterId?: Schema.Types.ObjectId;
   patientAdherence?: 'full' | 'partial' | 'none' | 'unknown';
 }
@@ -226,6 +231,10 @@ const encounterSchema = new Schema<Encounter>(
     followUpDate: { type: Date },
     aiSummary: { type: String },
     patientFriendlySummary: { type: String },
+    dischargeSummary: { type: String },
+    dischargeSummaryGeneratedAt: { type: Date },
+    dischargeNotificationSentAt: { type: Date },
+    completionIdempotencyKey: { type: String },
     patientNotes: {
       type: [
         new Schema(
@@ -245,6 +254,7 @@ const encounterSchema = new Schema<Encounter>(
     outcomeNotes: { type: String, maxlength: 2000 },
     followUpRequired: { type: Boolean, default: false },
     followUpCompleted: { type: Boolean, default: false },
+    followUpReminderSentAt: { type: Date },
     followUpEncounterId: { type: Schema.Types.ObjectId, ref: 'Encounter' },
     patientAdherence: { type: String, enum: ['full', 'partial', 'none', 'unknown'] },
   },

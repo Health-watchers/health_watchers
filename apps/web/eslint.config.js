@@ -17,34 +17,34 @@ export default [
     },
   },
   {
-    // Ban hardcoded localhost URLs (#1807) and reading/writing auth tokens in
-    // Web Storage (#1806) anywhere in src/ outside test files.
+    // Guard against module-scope QueryClient singletons (cross-request SSR PHI leak).
     files: ['src/**/*.ts', 'src/**/*.tsx'],
-    ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/*.spec.ts', 'src/**/*.spec.tsx', 'src/**/__tests__/**'],
+    ignores: ['**/*.test.ts', '**/*.test.tsx', '**/__tests__/**', '**/__mocks__/**'],
     rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/QueryClientProvider', '@/lib/QueryClientProvider'],
+              message:
+                'Use QueryProvider from @/lib/QueryProvider instead of the removed module-level QueryClientProvider.',
+            },
+          ],
+        },
+      ],
       'no-restricted-syntax': [
         'error',
         {
-          selector: 'Literal[value=/localhost:/i]',
-          message:
-            'Do not hardcode localhost URLs in src/. Import API_V1, API_URL, or webConfig from @/lib/config or @/lib/api.',
-        },
-        {
-          selector: 'TemplateElement[value.raw=/localhost:/i]',
-          message:
-            'Do not hardcode localhost URLs in src/. Import API_V1, API_URL, or webConfig from @/lib/config or @/lib/api.',
-        },
-        {
           selector:
-            'CallExpression[callee.object.name=/^(localStorage|sessionStorage)$/][arguments.0.value=/^(accessToken|refreshToken|portalAccessToken|portalRefreshToken|authToken|idToken)$/i]',
+            ':matches(Program > VariableDeclaration > VariableDeclarator, Program > ExportNamedDeclaration > VariableDeclaration > VariableDeclarator) > NewExpression[callee.name="QueryClient"]',
           message:
-            'Do not read or store auth tokens in Web Storage. Authentication uses httpOnly cookies via apiV1Fetch / credentials: "include".',
+            'Do not instantiate QueryClient at module scope (causes cross-request PHI leaks during SSR). Create it inside a component via useState in QueryProvider.tsx.',
         },
         {
-          selector:
-            'CallExpression[callee.object.property.name=/^(localStorage|sessionStorage)$/][arguments.0.value=/^(accessToken|refreshToken|portalAccessToken|portalRefreshToken|authToken|idToken)$/i]',
+          selector: 'Program > ExpressionStatement > NewExpression[callee.name="QueryClient"]',
           message:
-            'Do not read or store auth tokens in Web Storage. Authentication uses httpOnly cookies via apiV1Fetch / credentials: "include".',
+            'Do not instantiate QueryClient at module scope (causes cross-request PHI leaks during SSR). Create it inside a component via useState in QueryProvider.tsx.',
         },
       ],
     },

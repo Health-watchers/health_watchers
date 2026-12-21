@@ -14,6 +14,13 @@ import { auditLog } from '../audit/audit.service';
 import { cache } from '@api/services/cache.service';
 import { emitToClinic } from '@api/realtime/socket';
 import { incrementUsage } from '../subscriptions/usage.service';
+import {
+  afterCursorFilter,
+  combineFilters,
+  decodeCursor,
+  encodeCursor,
+  NEWEST_FIRST,
+} from './patient-cursor';
 
 /**
  * Generate next sequential patient system ID
@@ -47,32 +54,95 @@ function calcTrend(values: number[]): 'improving' | 'stable' | 'worsening' {
 }
 
 /**
- * Get paginated list of patients for a clinic
+ * Get paginated list of patients for a clinic (supports offset or keyset cursor pagination).
  * @param clinicId - The clinic ID
- * @param query - Query parameters (page, pageSize, status, etc.)
+ * @param query - Query parameters (page, pageSize, limit, cursor, status, isActive, sex, riskLevel)
  * @returns Paginated patient list
  */
-export async function getPatientsList(clinicId: string, query: any) {
-  const { page = 1, pageSize = 20, status } = query;
+export async function getPatientsList(clinicId: string, query: Record<string, any>) {
+  const {
+    page,
+    offset,
+    pageSize,
+    limit: rawLimit,
+    cursor,
+    status,
+    isActive,
+    sex,
+    riskLevel,
+  } = query;
 
-  const filter: any = { clinicId };
-  if (status) filter.status = status;
+  if (cursor !== undefined && (page !== undefined || offset !== undefined)) {
+    const err = new Error('Cannot combine cursor with page or offset pagination parameters');
+    (err as Error & { code: string }).code = 'VALIDATION_ERROR';
+    throw err;
+  }
 
-  const skip = (page - 1) * pageSize;
+  const limit = Math.min(100, Math.max(1, Number(rawLimit ?? pageSize ?? 20) || 20));
+  const filter: Record<string, any> = { clinicId };
+
+  if (typeof isActive === 'boolean') {
+    filter.isActive = isActive;
+  } else if (status === 'archived') {
+    filter.isActive = false;
+  } else if (status === 'active') {
+    filter.isActive = true;
+  }
+  if (sex) filter.sex = sex;
+  if (riskLevel) filter.riskLevel = riskLevel;
+
+  if (typeof cursor === 'string' && cursor.trim().length > 0) {
+    const position = decodeCursor(cursor.trim());
+    const cursorQuery = combineFilters(filter, afterCursorFilter(position));
+    const docs = await PatientModel.find(cursorQuery)
+      .sort(NEWEST_FIRST)
+      .limit(limit + 1);
+
+    const hasMore = docs.length > limit;
+    const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+    const last = pageDocs[pageDocs.length - 1] as { _id?: unknown; createdAt?: Date } | undefined;
+    const nextCursor =
+      hasMore && last?._id && last?.createdAt
+        ? encodeCursor({ createdAt: new Date(last.createdAt), id: String(last._id) })
+        : null;
+
+    return {
+      items: pageDocs.map(toPatientResponse),
+      pagination: {
+        limit,
+        count: pageDocs.length,
+        hasNext: hasMore,
+        hasMore,
+        nextCursor,
+      },
+    };
+  }
+
+  const pageNum = Math.max(1, Number(page ?? 1) || 1);
+  const skip = (pageNum - 1) * limit;
   const patients = await PatientModel.find(filter)
-    .sort({ createdAt: -1 })
+    .sort(NEWEST_FIRST)
     .skip(skip)
-    .limit(pageSize);
+    .limit(limit);
 
   const total = await PatientModel.countDocuments(filter);
+  const totalPages = Math.ceil(total / limit);
+  const hasNext = pageNum < totalPages;
+  const last = patients[patients.length - 1] as { _id?: unknown; createdAt?: Date } | undefined;
+  const nextCursor =
+    hasNext && last?._id && last?.createdAt
+      ? encodeCursor({ createdAt: new Date(last.createdAt), id: String(last._id) })
+      : null;
 
   return {
     items: patients.map(toPatientResponse),
     pagination: {
-      page,
-      pageSize,
+      page: pageNum,
+      pageSize: limit,
       total,
-      totalPages: Math.ceil(total / pageSize),
+      totalPages,
+      hasNext,
+      nextCursor,
     },
   };
 }

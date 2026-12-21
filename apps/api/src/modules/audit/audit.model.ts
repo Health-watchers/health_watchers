@@ -13,6 +13,12 @@ export type AuditAction =
   | 'ENCOUNTER_UPDATE'
   | 'PAYMENT_CREATE'
   | 'EXPORT_PATIENT_DATA'
+  | 'EXPORT_BULK_PATIENT_DATA'
+  | 'EXPORT_RESEARCH_DATA'
+  | 'EXPORT_SCHEDULE_CREATED'
+  | 'EXPORT_SCHEDULE_UPDATED'
+  | 'EXPORT_SCHEDULE_DELETED'
+  | 'EXPORT_SCHEDULE_RUN'
   | 'ALLERGY_CREATE'
   | 'ALLERGY_UPDATE'
   | 'ALLERGY_DELETE'
@@ -72,7 +78,12 @@ export type AuditAction =
   | 'NEW_DEVICE_LOGIN'
   | 'UNRECOGNIZED_LOGIN_REPORTED'
   | 'CLAIM_FORM_EXPORT'
-  | 'SECURITY_SSRF_BLOCKED';
+  | 'SECURITY_SSRF_BLOCKED'
+  | 'AUDIT_LEGAL_HOLD_SET'
+  | 'AUDIT_LEGAL_HOLD_RELEASED'
+  | 'AUDIT_RETENTION_POLICY_UPDATED'
+  | 'AUDIT_ARCHIVE_CREATED'
+  | 'AUDIT_ARCHIVE_VERIFIED';
 
 export interface AuditLog {
   userId?: Types.ObjectId;
@@ -87,6 +98,8 @@ export interface AuditLog {
   metadata?: Record<string, unknown>;
   /** Set when the access happened under a break-the-glass grant (#1493) */
   emergencyAccess?: boolean;
+  /** Record-level litigation hold flag — skips archival deletion when true (#1858) */
+  legalHold?: boolean;
   timestamp: Date;
   // Hash chain (#1494) — set by auditHashChainPlugin on insert
   chainId?: string;
@@ -114,6 +127,12 @@ const auditLogSchema = new Schema<AuditLog>(
         'ENCOUNTER_UPDATE',
         'PAYMENT_CREATE',
         'EXPORT_PATIENT_DATA',
+        'EXPORT_BULK_PATIENT_DATA',
+        'EXPORT_RESEARCH_DATA',
+        'EXPORT_SCHEDULE_CREATED',
+        'EXPORT_SCHEDULE_UPDATED',
+        'EXPORT_SCHEDULE_DELETED',
+        'EXPORT_SCHEDULE_RUN',
         'ALLERGY_CREATE',
         'ALLERGY_UPDATE',
         'ALLERGY_DELETE',
@@ -173,6 +192,12 @@ const auditLogSchema = new Schema<AuditLog>(
         'NEW_DEVICE_LOGIN',
         'UNRECOGNIZED_LOGIN_REPORTED',
         'CLAIM_FORM_EXPORT',
+        'SECURITY_SSRF_BLOCKED',
+        'AUDIT_LEGAL_HOLD_SET',
+        'AUDIT_LEGAL_HOLD_RELEASED',
+        'AUDIT_RETENTION_POLICY_UPDATED',
+        'AUDIT_ARCHIVE_CREATED',
+        'AUDIT_ARCHIVE_VERIFIED',
       ],
       index: true,
     },
@@ -184,6 +209,7 @@ const auditLogSchema = new Schema<AuditLog>(
     outcome: { type: String, enum: ['SUCCESS', 'FAILURE'], required: true, default: 'SUCCESS' },
     metadata: { type: Schema.Types.Mixed, required: false },
     emergencyAccess: { type: Boolean, required: false },
+    legalHold: { type: Boolean, required: false, default: false },
     timestamp: { type: Date, required: true, default: () => new Date(), index: true },
   },
   {
@@ -201,11 +227,19 @@ auditLogSchema.pre('updateOne', function () {
   throw new Error('Audit logs are immutable and cannot be updated');
 });
 
+auditLogSchema.pre('updateMany', function () {
+  throw new Error('Audit logs are immutable and cannot be updated');
+});
+
 auditLogSchema.pre('findOneAndUpdate', function () {
   throw new Error('Audit logs are immutable and cannot be updated');
 });
 
 auditLogSchema.pre('deleteOne', function () {
+  throw new Error('Audit logs are immutable and cannot be deleted');
+});
+
+auditLogSchema.pre('deleteMany', function () {
   throw new Error('Audit logs are immutable and cannot be deleted');
 });
 
@@ -225,14 +259,17 @@ auditLogSchema.index(
   { emergencyAccess: 1, timestamp: -1 },
   { partialFilterExpression: { emergencyAccess: true } }
 );
+auditLogSchema.index(
+  { legalHold: 1, timestamp: 1 },
+  { partialFilterExpression: { legalHold: true } }
+);
 // Full-text search across action field (metadata is Mixed so not indexable as text)
 auditLogSchema.index({ action: 'text' }, { name: 'audit_text_search' });
-// Retention policy: the 6-year HIPAA-mandated TTL index (`audit_logs_ttl_6yr`) on `timestamp`
-// is created by migration `20260425_audit_logs_ttl.ts`, which is the single source of truth.
-// A second TTL index was previously defined here with a 2-year default (overridable down to
-// 90 days via AUDIT_LOG_RETENTION_DAYS) — since both indexed the same `{ timestamp: 1 }` key,
-// whichever won created a real risk of purging PHI audit logs years before the HIPAA-required
-// retention period. Do not add another TTL index on `timestamp` here; change the migration
-// instead if retention needs differ.
+// Retention policy (#1858): Do NOT add a MongoDB TTL index on `timestamp`.
+// Automatic TTL deletion cannot respect litigation holds or per-jurisdiction retention
+// periods and does not archive records before deletion. Expiring audit logs are exported
+// to immutable WORM storage (S3 Object Lock), verified, and then deleted by the scheduled
+// `audit-log-archival` job (`audit-archival.service.ts`), with 6 years (2,190 days) as the
+// mandatory HIPAA minimum floor.
 
 export const AuditLogModel = models.AuditLog || model<AuditLog>('AuditLog', auditLogSchema);

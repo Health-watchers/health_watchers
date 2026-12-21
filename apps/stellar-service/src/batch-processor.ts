@@ -533,15 +533,27 @@ export class BatchProcessor {
       job.startedAt = new Date();
     }
 
-    // Flatten all payments and chunk into bundles of MAX_OPERATIONS_PER_TX
-    const allPayments: Array<{ payment: BatchPaymentItem; job: BatchJob }> = [];
+    // Pack whole jobs into bundles up to MAX_OPERATIONS_PER_TX so a single job
+    // is never split across multiple Stellar transactions (atomic per job).
+    const jobBundles: Array<Array<{ payment: BatchPaymentItem; job: BatchJob }>> = [];
+    let currentBundle: Array<{ payment: BatchPaymentItem; job: BatchJob }> = [];
     for (const job of jobs) {
+      if (
+        currentBundle.length > 0 &&
+        currentBundle.length + job.payments.length > MAX_OPERATIONS_PER_TX
+      ) {
+        jobBundles.push(currentBundle);
+        currentBundle = [];
+      }
       for (const payment of job.payments) {
-        allPayments.push({ payment, job });
+        currentBundle.push({ payment, job });
       }
     }
+    if (currentBundle.length > 0) {
+      jobBundles.push(currentBundle);
+    }
 
-    const bundles = this.chunkArray(allPayments, MAX_OPERATIONS_PER_TX);
+    const bundles = jobBundles;
 
     for (const bundle of bundles) {
       const payments = bundle.map((b) => b.payment);
@@ -713,14 +725,6 @@ export class BatchProcessor {
 
   private generateJobId(): string {
     return `batch_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-  }
-
-  private chunkArray<T>(arr: T[], size: number): T[][] {
-    const chunks: T[][] = [];
-    for (let i = 0; i < arr.length; i += size) {
-      chunks.push(arr.slice(i, i + size));
-    }
-    return chunks;
   }
 }
 

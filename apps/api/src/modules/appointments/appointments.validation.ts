@@ -7,7 +7,7 @@ const appointmentStatuses = APPOINTMENT_STATUSES;
 export const createAppointmentSchema = z.object({
   patientId: z.string().min(1),
   doctorId: z.string().min(1),
-  scheduledAt: z.string().datetime(),
+  scheduledAt: z.string().datetime({ offset: true }),
   duration: z.number().int().positive().default(30),
   type: z.enum(appointmentTypes),
   chiefComplaint: z.string().optional(),
@@ -15,7 +15,7 @@ export const createAppointmentSchema = z.object({
 });
 
 export const updateAppointmentSchema = z.object({
-  scheduledAt: z.string().datetime().optional(),
+  scheduledAt: z.string().datetime({ offset: true }).optional(),
   duration: z.number().int().positive().optional(),
   type: z.enum(appointmentTypes).optional(),
   status: z.enum(appointmentStatuses).optional(),
@@ -39,14 +39,15 @@ export const listAppointmentsQuerySchema = z.object({
   doctorId: z.string().optional(),
   patientId: z.string().optional(),
   status: z.enum(appointmentStatuses).optional(),
-  dateFrom: z.string().datetime().optional(),
-  dateTo: z.string().datetime().optional(),
+  dateFrom: z.string().datetime({ offset: true }).optional(),
+  dateTo: z.string().datetime({ offset: true }).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
 });
 
 export const availabilityQuerySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+  timezone: z.string().min(1).max(64).optional(),
 });
 
 export type CreateAppointmentDto = z.infer<typeof createAppointmentSchema>;
