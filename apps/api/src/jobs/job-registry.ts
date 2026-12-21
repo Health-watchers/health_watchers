@@ -23,6 +23,7 @@ import { markJobsActive, clearActiveJobs } from './job-state';
 import { runAgingReminders } from './handlers/aging-reminders';
 import { notifyNewSurveyAssignments } from './handlers/survey-assignments';
 import { notifyTrialExpiry } from './handlers/trial-expiry';
+import { archiveExpiredAuditLogs } from '../modules/audit/audit-archival.service';
 
 export const SCHEDULED_JOBS_QUEUE = 'scheduled-jobs';
 
@@ -455,4 +456,13 @@ jobRegistry
     description: 'Notify clinic admins three days before their subscription trial ends',
     handler: notifyTrialExpiry,
     idempotencyKey: (jobId) => `subscription-trial-expiry:${jobId.split(':')[1]?.slice(0, 10) ?? jobId}`,
+  })
+  .register({
+    name: 'audit-log-archival',
+    // Daily at 03:00 UTC — export expiring audit logs to S3 Object Lock (WORM), verify, then purge.
+    cron: '0 0 3 * * *',
+    description:
+      'Archive expired audit logs to immutable WORM storage, verify checksums, and delete verified non-held records (#1858)',
+    handler: async () => archiveExpiredAuditLogs(),
+    idempotencyKey: (jobId) => `audit-log-archival:${jobId.split(':')[1]?.slice(0, 10) ?? jobId}`,
   });

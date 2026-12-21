@@ -17,15 +17,16 @@
 
 import request from 'supertest';
 import express from 'express';
-import mongoSanitize from 'express-mongo-sanitize';
+import { createMongoSanitizeMiddleware } from '../../middlewares/mongo-sanitize.middleware';
 import { z } from 'zod';
 import { validateRequest } from '../../middlewares/validate.middleware';
 
 // ── Test app with sanitization + validation (mirrors production stack) ──────
 function createTestApp() {
   const app = express();
+  app.set('query parser', 'extended');
   app.use(express.json({ limit: '10kb' }));
-  app.use(mongoSanitize({ replaceWith: '_' }));
+  app.use(createMongoSanitizeMiddleware({ replaceWith: '_' }));
 
   // Simple echo endpoint (sanitization only)
   app.post('/echo', (req, res) => {

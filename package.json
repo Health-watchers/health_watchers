@@ -16,6 +16,7 @@
     "husky": "^9.0.0",
     "prettier": "^3.8.4",
     "prettier-plugin-tailwindcss": "^0.6.14",
+    "tsx": "^4.19.2",
     "turbo": "2.3.3"
   },
   "scripts": {
@@ -30,14 +31,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "docs:diagrams": "mkdir -p docs/diagrams/export && for f in docs/diagrams/*.mmd; do npx --yes @mermaid-js/mermaid-cli -i \"$f\" -o \"docs/diagrams/export/$(basename \"$f\" .mmd).svg\"; done",
-    "env:generate": "node scripts/generate-env-docs.mjs",
-    "env:check": "node scripts/generate-env-docs.mjs --check",
-    "audit:secrets": "ts-node scripts/audit-secrets.ts",
-    "audit:secrets:staged": "ts-node scripts/audit-secrets.ts -- --mode=staged",
-    "audit:secrets:full": "ts-node scripts/audit-secrets.ts -- --mode=full",
-    "audit:secrets:since-main": "ts-node scripts/audit-secrets.ts -- --mode=commits",
-    "i18n:check": "ts-node --transpile-only -O '{\"module\":\"commonjs\",\"moduleResolution\":\"node\"}' scripts/check-translations.ts",
-    "i18n:sync": "ts-node --transpile-only -O '{\"module\":\"commonjs\",\"moduleResolution\":\"node\"}' scripts/sync-translations.ts",
+    "audit:secrets": "tsx scripts/audit-secrets.ts",
+    "audit:secrets:staged": "tsx scripts/audit-secrets.ts --mode=staged",
+    "audit:secrets:full": "tsx scripts/audit-secrets.ts --mode=full",
+    "audit:secrets:since-main": "tsx scripts/audit-secrets.ts --mode=commits",
+    "i18n:check": "tsx scripts/check-translations.ts",
+    "i18n:sync": "tsx scripts/sync-translations.ts",
     "setup:hooks": "bash scripts/setup-git-hooks.sh",
     "security:scan": "bash scripts/scan-dependencies.sh",
     "security:track": "node scripts/track-vulnerabilities.js update",
@@ -45,7 +44,7 @@
     "security:full": "npm run security:scan && npm run security:track && npm run security:report",
     "test:contract:consumer": "npm run test:contract --workspace=apps/web",
     "test:contract:provider": "npm run test:contract --workspace=apps/api",
-    "seed": "npm run seed --workspace=api"
+    "seed": "tsx scripts/seed.ts"
   },
   "overrides": {
     "ip": "^2.0.1",

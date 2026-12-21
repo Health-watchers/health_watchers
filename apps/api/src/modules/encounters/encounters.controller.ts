@@ -20,10 +20,19 @@ import {
 } from './encounter.validation';
 import { auditLog } from '../audit/audit.service';
 import { EncounterService } from './encounter.service';
+import { EncounterModel, Prescription } from './encounter.model';
+import { PatientModel } from '../patients/models/patient.model';
+import { emitToClinic } from '@api/realtime/socket';
+import cdsRulesEngine from '../cds/cds-rules-engine';
+import {
+  extractExplicitPatientId,
+  isValidMongoId,
+  loadScopedEncounter,
+} from './encounter-scoping';
 
 const encounterService = new EncounterService();
 
-const router = Router();
+const router = Router({ mergeParams: true });
 router.use(authenticate);
 router.use(clinicScope);
 
@@ -158,8 +167,15 @@ router.get(
   '/:id',
   validateRequest({ params: encounterIdParamSchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const patientScope = extractExplicitPatientId(req);
+    if (!patientScope.ok) {
+      return res.status(patientScope.status).json(patientScope.body);
+    }
+
     const doc = await encounterService.getEncounter(req.clinicId, req.params.id);
-    if (!doc) return res.status(404).json({ error: 'NotFound', message: 'Encounter not found' });
+    if (!doc || (patientScope.patientId && String(doc.patientId) !== patientScope.patientId)) {
+      return res.status(404).json({ error: 'NotFound', message: 'Encounter not found' });
+    }
     auditLog(
       {
         action: 'ENCOUNTER_VIEW',
@@ -178,8 +194,19 @@ router.get(
 router.put(
   '/:id/outcome',
   requireRoles('DOCTOR', 'CLINIC_ADMIN'),
-  validateRequest({ body: recordOutcomeSchema }),
+  validateRequest({ params: encounterIdParamSchema, body: recordOutcomeSchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const patientScope = extractExplicitPatientId(req, { includeBody: true });
+    if (!patientScope.ok) {
+      return res.status(patientScope.status).json(patientScope.body);
+    }
+    if (patientScope.patientId) {
+      const scoped = await loadScopedEncounter(req, req.params.id, { includeBodyPatientId: true });
+      if (!scoped.ok) {
+        return res.status(scoped.status).json(scoped.body);
+      }
+    }
+
     const body = req.body as RecordOutcomeDto;
     const result = await encounterService.recordOutcome(req.clinicId, req.params.id, body);
     if (!result.ok) {
@@ -195,6 +222,17 @@ router.patch(
   requireRoles('DOCTOR', 'CLINIC_ADMIN'),
   validateRequest({ params: encounterIdParamSchema, body: patchEncounterSchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const patientScope = extractExplicitPatientId(req, { includeBody: true });
+    if (!patientScope.ok) {
+      return res.status(patientScope.status).json(patientScope.body);
+    }
+    if (patientScope.patientId) {
+      const scoped = await loadScopedEncounter(req, req.params.id, { includeBodyPatientId: true });
+      if (!scoped.ok) {
+        return res.status(scoped.status).json(scoped.body);
+      }
+    }
+
     const result = await encounterService.updateEncounter(
       req.clinicId,
       req.user!.userId,
@@ -217,6 +255,17 @@ router.delete(
   requireRoles('CLINIC_ADMIN', 'SUPER_ADMIN'),
   validateRequest({ params: encounterIdParamSchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const patientScope = extractExplicitPatientId(req);
+    if (!patientScope.ok) {
+      return res.status(patientScope.status).json(patientScope.body);
+    }
+    if (patientScope.patientId) {
+      const scoped = await loadScopedEncounter(req, req.params.id);
+      if (!scoped.ok) {
+        return res.status(scoped.status).json(scoped.body);
+      }
+    }
+
     const doc = await encounterService.softDeleteEncounter(req.clinicId, req.params.id);
 
     if (!doc) {
@@ -236,6 +285,20 @@ router.get(
   '/patient/:patientId',
   validateRequest({ params: patientIdParamSchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const patientScope = extractExplicitPatientId(req);
+    if (!patientScope.ok) {
+      return res.status(patientScope.status).json(patientScope.body);
+    }
+
+    const patientExists = await PatientModel.exists({
+      _id: req.params.patientId,
+      clinicId: req.clinicId,
+      isActive: true,
+    });
+    if (!patientExists) {
+      return res.status(404).json({ error: 'NotFound', message: 'Patient not found' });
+    }
+
     const docs = await encounterService.listByPatient(req.clinicId, req.params.patientId);
     return res.json({ status: 'success', data: docs.map(toEncounterResponse) });
   })
@@ -251,15 +314,11 @@ router.post(
   requireRoles('DOCTOR', 'CLINIC_ADMIN'),
   validateRequest({ params: encounterIdParamSchema }),
   asyncHandler(async (req: Request, res: Response) => {
-    const encounter = await EncounterModel.findOne({
-      _id: req.params.id,
-      clinicId: req.user!.clinicId,
-      isActive: true,
-    });
-
-    if (!encounter) {
-      return res.status(404).json({ error: 'NotFound', message: 'Encounter not found' });
+    const scoped = await loadScopedEncounter(req, req.params.id, { includeBodyPatientId: true });
+    if (!scoped.ok) {
+      return res.status(scoped.status).json(scoped.body);
     }
+    const encounter = scoped.encounter;
 
     const rx = req.body as {
       drugName: string;
@@ -382,15 +441,13 @@ router.get(
   '/:id/prescriptions',
   validateRequest({ params: encounterIdParamSchema }),
   asyncHandler(async (req: Request, res: Response) => {
-    const encounter = await EncounterModel.findOne({
-      _id: req.params.id,
-      clinicId: req.user!.clinicId,
-      isActive: true,
-    }).populate('prescriptions.prescribedBy', 'firstName lastName');
-
-    if (!encounter) {
-      return res.status(404).json({ error: 'NotFound', message: 'Encounter not found' });
+    const scoped = await loadScopedEncounter(req, req.params.id, {
+      populate: { path: 'prescriptions.prescribedBy', select: 'firstName lastName' },
+    });
+    if (!scoped.ok) {
+      return res.status(scoped.status).json(scoped.body);
     }
+    const encounter = scoped.encounter;
 
     return res.json({
       status: 'success',
@@ -405,21 +462,21 @@ router.delete(
   requireRoles('DOCTOR', 'CLINIC_ADMIN'),
   validateRequest({ params: encounterIdParamSchema }),
   asyncHandler(async (req: Request, res: Response) => {
-    const encounter = await EncounterModel.findOne({
-      _id: req.params.id,
-      clinicId: req.user!.clinicId,
-      isActive: true,
-    });
-
-    if (!encounter) {
-      return res.status(404).json({ error: 'NotFound', message: 'Encounter not found' });
+    const prescriptionId = req.params.prescriptionId;
+    if (!isValidMongoId(prescriptionId)) {
+      return res.status(400).json({ error: 'ValidationError', message: 'Invalid prescription ID' });
     }
+
+    const scoped = await loadScopedEncounter(req, req.params.id);
+    if (!scoped.ok) {
+      return res.status(scoped.status).json(scoped.body);
+    }
+    const encounter = scoped.encounter;
 
     if (!encounter.prescriptions || encounter.prescriptions.length === 0) {
       return res.status(404).json({ error: 'NotFound', message: 'No prescriptions found' });
     }
 
-    const prescriptionId = req.params.prescriptionId;
     const initialLength = encounter.prescriptions.length;
 
     encounter.prescriptions = encounter.prescriptions.filter(

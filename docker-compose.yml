@@ -5,16 +5,17 @@ version: '3.8'
 #
 # This compose file consolidates all services with profiles:
 # - core: Essential services (API, web, stellar-service, MongoDB, Redis)
-# - dev-tools: Development utilities (Jaeger, mongo-express)
+# - tools: Admin UIs and development utilities (mongo-express, Jaeger) — not started by default
+# - dev-tools: Development tracing utilities (Jaeger)
 # - monitoring: Prometheus, Grafana, AlertManager
 # - elk: Elasticsearch, Logstash, Kibana
 # - replica: MongoDB replica set (replaces standalone MongoDB)
 # - stellar: Stellar-specific services (if any additional ones exist)
 #
 # Usage:
-#   docker compose --profile core up                    # Start core services
-#   docker compose --profile core --profile dev-tools up # Core + dev tools
-#   docker compose --profile monitoring up              # Just monitoring stack
+#   docker compose --profile core up                # Start core services (requires .env)
+#   docker compose --profile core --profile tools up # Core + admin tools (localhost only)
+#   docker compose --profile monitoring up          # Just monitoring stack
 #
 # See README.md for detailed usage examples.
 # ============================================================
@@ -30,11 +31,11 @@ services:
     container_name: health-watchers-mongodb
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: password123
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
       MONGO_INITDB_DATABASE: health_watchers
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
     volumes:
       - mongodb_data:/data/db
       - ./scripts/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
@@ -52,7 +53,7 @@ services:
     container_name: health-watchers-redis
     restart: unless-stopped
     ports:
-      - '6379:6379'
+      - '127.0.0.1:6379:6379'
     volumes:
       - redis_data:/data
     healthcheck:
@@ -80,10 +81,10 @@ services:
       # API_PORT is the validated port used by the API (config.port). Do not set
       # PORT here; it is only a documented override for PaaS hosts.
       API_PORT: 3001
-      MONGO_URI: mongodb://admin:password123@mongodb:27017/health_watchers?authSource=admin
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}@mongodb:27017/health_watchers?authSource=admin
       REDIS_URL: redis://redis:6379
-      JWT_ACCESS_TOKEN_SECRET: dev-access-token-secret-change-in-production
-      JWT_REFRESH_TOKEN_SECRET: dev-refresh-token-secret-change-in-production
+      JWT_ACCESS_TOKEN_SECRET: ${JWT_ACCESS_TOKEN_SECRET:?set JWT_ACCESS_TOKEN_SECRET in .env}
+      JWT_REFRESH_TOKEN_SECRET: ${JWT_REFRESH_TOKEN_SECRET:?set JWT_REFRESH_TOKEN_SECRET in .env}
       STELLAR_NETWORK: testnet
       STELLAR_SECRET_KEY: ${STELLAR_SECRET_KEY:-}
       STELLAR_PUBLIC_KEY: ${STELLAR_PUBLIC_KEY:-}
@@ -91,8 +92,8 @@ services:
       LOG_LEVEL: info
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       OTEL_SAMPLING_RATE: '1.0'
-      METRICS_USERNAME: ${METRICS_USERNAME:-admin}
-      METRICS_PASSWORD: ${METRICS_PASSWORD:-metrics_secret}
+      METRICS_USERNAME: ${METRICS_USERNAME:?set METRICS_USERNAME in .env}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?set METRICS_PASSWORD in .env}
     ports:
       - '3001:3001'
     healthcheck:
@@ -149,10 +150,10 @@ services:
       LOG_LEVEL: info
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       OTEL_SAMPLING_RATE: '1.0'
-      METRICS_USERNAME: ${METRICS_USERNAME:-admin}
-      METRICS_PASSWORD: ${METRICS_PASSWORD:-metrics_secret}
+      METRICS_USERNAME: ${METRICS_USERNAME:?set METRICS_USERNAME in .env}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?set METRICS_PASSWORD in .env}
     ports:
-      - '3002:3002'
+      - '127.0.0.1:3002:3002'
     volumes:
       - ./apps/stellar-service:/app/apps/stellar-service
       - /app/node_modules
@@ -166,31 +167,33 @@ services:
   # ══════════════════════════════════════════════════════════════════════════
 
   jaeger:
-    profiles: ["core", "dev-tools"]
+    profiles: ["dev-tools", "tools"]
     image: jaegertracing/all-in-one:1.57
     container_name: health-watchers-jaeger
     restart: unless-stopped
     ports:
-      - '16686:16686' # Jaeger UI
-      - '4318:4318'   # OTLP HTTP receiver
+      - '127.0.0.1:16686:16686' # Jaeger UI (localhost only)
+      - '127.0.0.1:4318:4318'   # OTLP HTTP receiver (localhost only)
     environment:
       COLLECTOR_OTLP_ENABLED: 'true'
     networks:
       - health-watchers-network
 
   mongo-express:
-    profiles: ["dev-tools"]
-    image: mongo-express:latest
+    profiles: ["tools"]
+    image: mongo-express:1.0.2-20-alpine
     container_name: health-watchers-mongo-express
     restart: unless-stopped
     depends_on:
       mongodb:
         condition: service_healthy
     ports:
-      - '8081:8081'
+      - '127.0.0.1:8081:8081'
     environment:
-      ME_CONFIG_MONGODB_URL: mongodb://admin:password123@mongodb:27017/
-      ME_CONFIG_BASICAUTH: 'false'
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}@mongodb:27017/
+      ME_CONFIG_BASICAUTH: 'true'
+      ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USERNAME:?set MONGO_EXPRESS_USERNAME in .env}
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD:?set MONGO_EXPRESS_PASSWORD in .env}
     networks:
       - health-watchers-network
 
@@ -204,7 +207,7 @@ services:
     container_name: health-watchers-prometheus
     restart: unless-stopped
     ports:
-      - '9090:9090'
+      - '127.0.0.1:9090:9090'
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -223,8 +226,8 @@ services:
       - '--web.enable-lifecycle'
       - '--web.enable-admin-api'
     environment:
-      METRICS_USERNAME: ${METRICS_USERNAME:-admin}
-      METRICS_PASSWORD: ${METRICS_PASSWORD:-metrics_secret}
+      METRICS_USERNAME: ${METRICS_USERNAME:?set METRICS_USERNAME in .env}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?set METRICS_PASSWORD in .env}
       TZ: UTC
     networks:
       - health-watchers-network
@@ -249,7 +252,7 @@ services:
       - ./monitoring/alertmanager.yml:/etc/alertmanager/config.yml:ro
       - alertmanager_data:/alertmanager
     ports:
-      - '9093:9093'
+      - '127.0.0.1:9093:9093'
     environment:
       TZ: UTC
     networks:
@@ -267,14 +270,14 @@ services:
     container_name: health-watchers-grafana
     restart: unless-stopped
     ports:
-      - '3003:3000'
+      - '127.0.0.1:3003:3000'
     volumes:
       - grafana_data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_USERS_ALLOW_SIGN_UP: 'false'
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3003}
       GF_INSTALL_PLUGINS: 'grafana-piechart-panel,grafana-worldmap-panel'
@@ -308,7 +311,7 @@ services:
       - /sys:/host/sys:ro
       - /:/host:ro,rslave
     ports:
-      - '9100:9100'
+      - '127.0.0.1:9100:9100'
     networks:
       - health-watchers-monitoring
     healthcheck:
@@ -330,7 +333,7 @@ services:
       - discovery.type=single-node
       - xpack.security.enabled=true
       - xpack.security.enrollment.enabled=true
-      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:-changeme}
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in .env}
       - xpack.security.authc.api_key.enabled=true
       - xpack.monitoring.collection.enabled=true
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
@@ -339,8 +342,8 @@ services:
       - elasticsearch_data:/usr/share/elasticsearch/data
       - ./logging/elasticsearch/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
     ports:
-      - '9200:9200'
-      - '9300:9300'
+      - '127.0.0.1:9200:9200'
+      - '127.0.0.1:9300:9300'
     networks:
       - health-watchers-logging
     ulimits:
@@ -356,7 +359,7 @@ services:
         - bash
         - -c
         - >
-          curl -sf -u elastic:${ELASTIC_PASSWORD:-changeme}
+          curl -sf -u "elastic:$$ELASTIC_PASSWORD"
           http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s
           | grep -vq '"status":"red"'
       interval: 30s
@@ -376,19 +379,19 @@ services:
       - ./logging/logstash/pipeline:/usr/share/logstash/pipeline:ro
       - ./logging/logstash/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
     ports:
-      - '5000:5000/udp'
-      - '5000:5000/tcp'
-      - '5044:5044'
-      - '9600:9600'
+      - '127.0.0.1:5000:5000/udp'
+      - '127.0.0.1:5000:5000/tcp'
+      - '127.0.0.1:5044:5044'
+      - '127.0.0.1:9600:9600'
     environment:
       LS_JAVA_OPTS: '-Xmx512m -Xms512m'
       ELASTICSEARCH_HOSTS: 'http://elasticsearch:9200'
       ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-elastic}
-      ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in .env}
       XPACK_MONITORING_ENABLED: 'true'
       XPACK_MONITORING_ELASTICSEARCH_HOSTS: 'http://elasticsearch:9200'
       XPACK_MONITORING_ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-elastic}
-      XPACK_MONITORING_ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      XPACK_MONITORING_ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in .env}
       TZ: UTC
     networks:
       - health-watchers-logging
@@ -411,16 +414,16 @@ services:
       ELASTICSEARCH_URL: http://elasticsearch:9200
       ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
       ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-elastic}
-      ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in .env}
       XPACK_SECURITY_ENABLED: 'true'
       XPACK_MONITORING_UI_ENABLED: 'true'
-      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:-a-32-character-encryption-key!!}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?set KIBANA_ENCRYPTION_KEY in .env}
       TZ: UTC
     volumes:
       - ./logging/kibana/kibana.yml:/usr/share/kibana/config/kibana.yml:ro
       - kibana_data:/usr/share/kibana/data
     ports:
-      - '5601:5601'
+      - '127.0.0.1:5601:5601'
     networks:
       - health-watchers-logging
     healthcheck:
@@ -428,7 +431,7 @@ services:
         - CMD
         - bash
         - -c
-        - "curl -sf -u elastic:${ELASTIC_PASSWORD:-changeme} http://localhost:5601/api/status | grep -v '\"overall\":{\"level\":\"critical\"'"
+        - "curl -sf -u \"elastic:$$ELASTICSEARCH_PASSWORD\" http://localhost:5601/api/status | grep -v '\"overall\":{\"level\":\"critical\"'"
       interval: 30s
       timeout: 15s
       retries: 5
@@ -447,7 +450,7 @@ services:
     environment:
       ELASTICSEARCH_URL: http://elasticsearch:9200
       ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-elastic}
-      ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:-changeme}
+      ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in .env}
     volumes:
       - ./logging/setup-elk.sh:/setup-elk.sh:ro
       - ./logging/elasticsearch/ilm-policy.json:/etc/elk/ilm-policy.json:ro
@@ -488,8 +491,8 @@ services:
     container_name: health-watchers-mongodb-primary
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-admin}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-password123}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
       MONGO_INITDB_DATABASE: health_watchers
     command: >
       mongod
@@ -505,13 +508,13 @@ services:
       - ./scripts/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
       - ./k8s/mongodb-replica-set-init.js:/scripts/replica-set-init.js:ro
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
     depends_on:
       - mongodb-keyfile-init
     healthcheck:
       test: >
         echo 'db.runCommand("ping").ok' | mongosh localhost:27017/admin
-        -u ${MONGO_ROOT_USERNAME:-admin} -p ${MONGO_ROOT_PASSWORD:-password123} --quiet
+        -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --quiet
       interval: 10s
       timeout: 5s
       retries: 5
@@ -525,8 +528,8 @@ services:
     container_name: health-watchers-mongodb-secondary-1
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-admin}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-password123}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
     command: >
       mongod
         --replSet rs0
@@ -539,14 +542,14 @@ services:
       - mongodb_secondary_1_data:/data/db
       - mongodb_keyfile:/data/keyfile:ro
     ports:
-      - '27018:27017'
+      - '127.0.0.1:27018:27017'
     depends_on:
       mongodb-primary:
         condition: service_healthy
     healthcheck:
       test: >
         echo 'db.runCommand("ping").ok' | mongosh localhost:27017/admin
-        -u ${MONGO_ROOT_USERNAME:-admin} -p ${MONGO_ROOT_PASSWORD:-password123} --quiet
+        -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --quiet
       interval: 10s
       timeout: 5s
       retries: 5
@@ -560,8 +563,8 @@ services:
     container_name: health-watchers-mongodb-secondary-2
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-admin}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-password123}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
     command: >
       mongod
         --replSet rs0
@@ -574,14 +577,14 @@ services:
       - mongodb_secondary_2_data:/data/db
       - mongodb_keyfile:/data/keyfile:ro
     ports:
-      - '27019:27017'
+      - '127.0.0.1:27019:27017'
     depends_on:
       mongodb-primary:
         condition: service_healthy
     healthcheck:
       test: >
         echo 'db.runCommand("ping").ok' | mongosh localhost:27017/admin
-        -u ${MONGO_ROOT_USERNAME:-admin} -p ${MONGO_ROOT_PASSWORD:-password123} --quiet
+        -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --quiet
       interval: 10s
       timeout: 5s
       retries: 5
@@ -595,8 +598,8 @@ services:
     container_name: health-watchers-mongodb-arbiter
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-admin}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-password123}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
     command: >
       mongod
         --replSet rs0
@@ -607,14 +610,14 @@ services:
       - mongodb_arbiter_data:/data/db
       - mongodb_keyfile:/data/keyfile:ro
     ports:
-      - '27020:27017'
+      - '127.0.0.1:27020:27017'
     depends_on:
       mongodb-primary:
         condition: service_healthy
     healthcheck:
       test: >
         echo 'db.runCommand("ping").ok' | mongosh localhost:27017/admin
-        -u ${MONGO_ROOT_USERNAME:-admin} -p ${MONGO_ROOT_PASSWORD:-password123} --quiet
+        -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --quiet
       interval: 10s
       timeout: 5s
       retries: 5
@@ -640,8 +643,8 @@ services:
       - ./k8s/mongodb-replica-set-init.js:/scripts/replica-set-init.js:ro
     command: >
       mongosh mongodb-primary:27017/admin
-        -u ${MONGO_ROOT_USERNAME:-admin}
-        -p ${MONGO_ROOT_PASSWORD:-password123}
+        -u ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+        -p ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
         /scripts/replica-set-init.js
     networks:
       - health-watchers-db
@@ -653,11 +656,11 @@ services:
     restart: unless-stopped
     environment:
       MONGODB_URI: >-
-        mongodb://${MONGO_ROOT_USERNAME:-admin}:${MONGO_ROOT_PASSWORD:-password123}@mongodb-primary:27017/admin?authSource=admin&replicaSet=rs0
+        mongodb://${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}@mongodb-primary:27017/admin?authSource=admin&replicaSet=rs0
     ports:
-      - '9216:9216'
+      - '127.0.0.1:9216:9216'
     command:
-      - '--mongodb.uri=mongodb://${MONGO_ROOT_USERNAME:-admin}:${MONGO_ROOT_PASSWORD:-password123}@mongodb-primary:27017/admin?authSource=admin&replicaSet=rs0'
+      - '--mongodb.uri=mongodb://${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}@mongodb-primary:27017/admin?authSource=admin&replicaSet=rs0'
       - '--collect-all'
       - '--compatible-mode'
       - '--log.level=warn'

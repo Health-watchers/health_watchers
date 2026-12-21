@@ -7,11 +7,16 @@ import express from 'express';
 import helmet from 'helmet';
 import cors, { type CorsOptions } from 'cors';
 import {
+  createCorsOriginValidator,
+  parseAllowedOrigins,
+} from './middlewares/cors.middleware';
+import { closeSocket, initSocket } from './realtime/socket';
+import {
   createCompressionMiddleware,
   compressionMetricsEndpoint,
 } from './middlewares/compression.middleware';
 import pinoHttp from 'pino-http';
-import mongoSanitize from 'express-mongo-sanitize';
+import { createMongoSanitizeMiddleware } from './middlewares/mongo-sanitize.middleware';
 import { healthRoutes } from './modules/health/health.controller';
 import { backupHealthRoutes } from './modules/health/backup-health.controller';
 import { readyRoutes } from './modules/health/ready.controller';
@@ -54,6 +59,9 @@ import { createRequestLoggerMiddleware } from './middlewares/request-logger.midd
 
 import { env } from '@api/config/env';
 const app = express();
+// Preserve Express 4 extended (qs) query-string parsing semantics on Express 5
+// so nested filter/array query parameters continue to parse consistently.
+app.set('query parser', 'extended');
 const server = createServer(app);
 // Port comes from the validated API_PORT (default 3001) via config.service.
 // PORT is honoured only as a documented override for PaaS hosts (Heroku, Render, etc.)
@@ -98,17 +106,10 @@ app.use(
 app.use(createCompressionMiddleware());
 
 // ── CORS ──────────────────────────────────────────────────────────────────────
-const allowedOrigins = (env.ALLOWED_ORIGINS || 'http://localhost:3000')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
+const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
 
 const corsOptions: CorsOptions = {
-  origin: (origin, callback) => {
-    // Allow server-to-server requests (no origin) and listed origins.
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    return callback(new Error(`CORS: origin '${origin}' not allowed`));
-  },
+  origin: createCorsOriginValidator({ allowedOrigins, source: 'http' }),
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Request-ID'],
@@ -118,7 +119,7 @@ const corsOptions: CorsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
+app.options('/{*splat}', cors(corsOptions));
 
 // ── HTTP request logging with correlation ID ──────────────────────────────────
 // #1678 — standardised JSON log format. Every log line carries the mandatory
@@ -181,7 +182,7 @@ app.use(
   })
 );
 app.use(express.urlencoded({ extended: true, limit: standardLimit }));
-app.use(mongoSanitize({ replaceWith: '_' }));
+app.use(createMongoSanitizeMiddleware({ replaceWith: '_' }));
 app.use(requestAuditMiddleware);
 app.use(mutationAuditMiddleware);
 app.use(csrfMiddleware);
@@ -201,9 +202,10 @@ app.use((req, res, next) => {
     if (MULTIPART_BYPASS.some((pattern) => pattern.test(req.path))) return next();
     if (req.path.startsWith('/api/v1/csp-report')) return next();
     if (!req.is('application/json') && !req.is('application/x-www-form-urlencoded')) {
-      return res
+      res
         .status(415)
         .json({ error: 'UnsupportedMediaType', message: 'Content-Type must be application/json' });
+      return;
     }
   }
   next();
@@ -276,15 +278,15 @@ setupSwagger(app);
 
 // ── 404 & global error handler ────────────────────────────────────────────────
 // #1794 — standard error envelope: { error: { code, message, details?, requestId } }
-app.use('*', (req, res) =>
+app.use('/{*splat}', (req, res) => {
   res.status(404).json({
     error: {
       code: 'NOT_FOUND',
       message: 'Route not found',
       requestId: req.requestId ?? req.headers['x-request-id'] ?? null,
     },
-  })
-);
+  });
+});
 
 // ── 413 Request Entity Too Large ──────────────────────────────────────────────
 // express.json() calls next(err) with err.type === 'entity.too.large' when the
@@ -292,7 +294,7 @@ app.use('*', (req, res) =>
 // the web UI can show a human-readable message rather than an empty response.
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (err.type === 'entity.too.large' || err.status === 413) {
-    return res.status(413).json({
+    res.status(413).json({
       error: 'PayloadTooLarge',
       code: 'PAYLOAD_TOO_LARGE',
       message:
@@ -301,8 +303,9 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
         'contact support to request a higher limit for this endpoint.',
       requestId: (req as any).requestId,
     });
+    return;
   }
-  return next(err);
+  next(err);
 });
 app.use(errorHandler);
 
@@ -344,9 +347,6 @@ async function startServer() {
     logger.info({ service: 'api' }, 'Socket.IO server ready for real-time connections');
   });
 
-  // Initialise Socket.IO on the same HTTP server
-  initSocket(server);
-  logger.info({ service: 'api' }, 'Socket.IO initialised');
   // #1433 — every background job runs through the distributed BullMQ scheduler:
   // each schedule executes once per tick across all replicas.
   startJobScheduler().catch((err) => logger.error({ err }, '[job-registry] failed to start'));
@@ -383,7 +383,7 @@ async function startServer() {
   }, 15_000);
 
   registerGracefulShutdown(server, {
-    stopJobs: [stopJobScheduler],
+    stopJobs: [stopJobScheduler, closeSocket],
   });
 }
 

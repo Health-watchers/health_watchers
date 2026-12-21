@@ -112,24 +112,40 @@ router.get(
         }
       }
 
-      auditLog(
+      await auditLog(
         {
           action: 'EXPORT_PATIENT_DATA',
           resourceType: 'Patient',
           resourceId: id,
           userId,
           clinicId,
-          metadata: anonymizeLevel
-            ? { anonymized: true, anonymizationLevel: anonymizeLevel }
-            : undefined,
+          outcome: 'SUCCESS',
+          metadata: {
+            format,
+            encounterCount: record.encounters.length,
+            paymentCount: record.payments.length,
+            ...(anonymizeLevel ? { anonymized: true, anonymizationLevel: anonymizeLevel } : {}),
+          },
         },
         req
-      ).catch((err) => logger.error({ err }, 'Audit log failed for patient export'));
+      );
 
       if (format === 'json') return sendPatientJson(res, record, anonymizeLevel);
       return sendPatientPdf(res, record);
     } catch (err: any) {
       logger.error({ err }, 'Patient export error');
+      await auditLog(
+        {
+          action: 'EXPORT_PATIENT_DATA',
+          resourceType: 'Patient',
+          resourceId: id,
+          userId: req.user?.userId,
+          clinicId: req.user?.clinicId,
+          outcome: 'FAILURE',
+          metadata: { format, error: err?.message ?? 'Export failed' },
+        },
+        req
+      );
       return res.status(500).json({ error: 'InternalError', message: 'Export failed' });
     }
   }
@@ -167,23 +183,47 @@ router.get(
           .status(404)
           .json({ error: 'NotFound', message: 'No data found for this clinic' });
 
-      auditLog(
+      await auditLog(
         {
-          action: 'EXPORT_PATIENT_DATA',
+          action: 'EXPORT_BULK_PATIENT_DATA',
           resourceType: 'Clinic',
           resourceId: id,
           userId: req.user!.userId,
           clinicId: req.user!.clinicId,
-          metadata: anonymizeLevel
-            ? { anonymized: true, anonymizationLevel: anonymizeLevel }
-            : undefined,
+          outcome: 'SUCCESS',
+          metadata: {
+            format: 'zip',
+            targetClinicId: id,
+            patientCount: record.patients.length,
+            encounterCount: record.encounters.length,
+            paymentCount: record.payments.length,
+            staffCount: record.staff.length,
+            recordCount:
+              record.patients.length +
+              record.encounters.length +
+              record.payments.length +
+              record.staff.length,
+            ...(anonymizeLevel ? { anonymized: true, anonymizationLevel: anonymizeLevel } : {}),
+          },
         },
         req
-      ).catch((err) => logger.error({ err }, 'Audit log failed for clinic export'));
+      );
 
       return sendClinicZip(res, id, record, anonymizeLevel);
     } catch (err: any) {
       logger.error({ err }, 'Clinic export error');
+      await auditLog(
+        {
+          action: 'EXPORT_BULK_PATIENT_DATA',
+          resourceType: 'Clinic',
+          resourceId: id,
+          userId: req.user?.userId,
+          clinicId: req.user?.clinicId,
+          outcome: 'FAILURE',
+          metadata: { format: 'zip', targetClinicId: id, error: err?.message ?? 'Export failed' },
+        },
+        req
+      );
       return res.status(500).json({ error: 'InternalError', message: 'Export failed' });
     }
   }
@@ -222,20 +262,34 @@ router.get(
     try {
       const { userId, clinicId } = req.user!;
 
-      auditLog(
+      await auditLog(
         {
           action: 'EXPORT_RESEARCH_DATA',
           resourceType: 'ResearchExport',
           resourceId: 'all',
           userId,
           clinicId,
+          outcome: 'SUCCESS',
+          metadata: { format: 'json', anonymizationLevel: 'aggregation' },
         },
         req
-      ).catch((err) => logger.error({ err }, 'Audit log failed for research export'));
+      );
 
       return sendResearchExport(res);
     } catch (err: any) {
       logger.error({ err }, 'Research export error');
+      await auditLog(
+        {
+          action: 'EXPORT_RESEARCH_DATA',
+          resourceType: 'ResearchExport',
+          resourceId: 'all',
+          userId: req.user?.userId,
+          clinicId: req.user?.clinicId,
+          outcome: 'FAILURE',
+          metadata: { format: 'json', error: err?.message ?? 'Export failed' },
+        },
+        req
+      );
       return res.status(500).json({ error: 'InternalError', message: 'Export failed' });
     }
   }
@@ -290,22 +344,43 @@ router.get(
       const record = await buildPatientRecord(id);
       if (!record) return res.status(404).json({ error: 'NotFound', message: 'Patient not found' });
 
-      auditLog(
+      const patientClinicId = String((record.patient as any).clinicId);
+      if (req.user!.role !== 'SUPER_ADMIN' && patientClinicId !== req.user!.clinicId) {
+        return res
+          .status(403)
+          .json({ error: 'Forbidden', message: 'Access denied to this patient record' });
+      }
+
+      const bundle = buildFhirBundle(record.patient, record.encounters);
+      await auditLog(
         {
           action: 'EXPORT_PATIENT_DATA',
           resourceType: 'Patient',
           resourceId: id,
           userId: req.user!.userId,
           clinicId: req.user!.clinicId,
+          outcome: 'SUCCESS',
+          metadata: { format: 'fhir', encounterCount: record.encounters.length },
         },
         req
-      ).catch((err) => logger.error({ err }, 'Audit log failed for FHIR export'));
+      );
 
-      const bundle = buildFhirBundle(record.patient, record.encounters);
       res.setHeader('Content-Type', 'application/fhir+json');
       return res.json(bundle);
     } catch (err: any) {
       logger.error({ err }, 'FHIR export error');
+      await auditLog(
+        {
+          action: 'EXPORT_PATIENT_DATA',
+          resourceType: 'Patient',
+          resourceId: id,
+          userId: req.user?.userId,
+          clinicId: req.user?.clinicId,
+          outcome: 'FAILURE',
+          metadata: { format: 'fhir', error: err?.message ?? 'FHIR export failed' },
+        },
+        req
+      );
       return res.status(500).json({ error: 'InternalError', message: 'FHIR export failed' });
     }
   }

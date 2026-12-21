@@ -5,6 +5,7 @@ import { createNotification } from '../notifications/notification.service';
 import { sendMail } from '@api/utils/mailer';
 import { emitToUser } from '@api/realtime/socket';
 import logger from '@api/utils/logger';
+import { formatAppointmentTimeInZone, resolveClinicTimeZone } from './timezone.utils';
 
 export async function sendAppointmentReminders() {
   const now = new Date();
@@ -52,7 +53,10 @@ async function sendReminder(appointment: any, timeframe: '24h' | '1h') {
   if (!doctor || !patient) return;
 
   const timeText = timeframe === '24h' ? '24 hours' : '1 hour';
-  const appointmentTime = new Date(appointment.scheduledAt).toLocaleString();
+  const clinicTz = await resolveClinicTimeZone(
+    appointment.clinicId ? String(appointment.clinicId) : undefined
+  );
+  const appointmentTime = formatAppointmentTimeInZone(appointment.scheduledAt, clinicTz);
 
   // Check user preferences
   const doctorPrefs = await UserModel.findById(doctor._id).lean<{

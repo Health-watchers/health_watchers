@@ -48,11 +48,12 @@ const sidebars: SidebarsConfig = {
       label: 'Payments',
       items: [
         'stellar/overview',
-        'stellar/payment-flow',
         'stellar/payment-lifecycle',
-        'stellar/wallet-setup',
-        'stellar/testnet-guide',
-        'stellar/recurring-billing',
+        'payments/stellar-payments',
+        'payments/billing',
+        'payments/invoices',
+        'payments/pre-auth',
+        'payments/subscriptions',
       ],
     },
     {

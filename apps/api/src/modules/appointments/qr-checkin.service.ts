@@ -17,8 +17,7 @@ export class QRCheckinService {
   private secret = env.QR_CHECKIN_SECRET;
 
   generateCheckInToken(appointmentId: string): CheckinToken {
-    const expiresAt = new Date();
-    expiresAt.setMinutes(expiresAt.getMinutes() + TOKEN_EXPIRY_MINUTES);
+    const expiresAt = new Date(Date.now() + TOKEN_EXPIRY_MINUTES * 60_000);
 
     const payload = `${appointmentId}:${expiresAt.getTime()}`;
     const hash = crypto

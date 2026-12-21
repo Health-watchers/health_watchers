@@ -8,14 +8,15 @@ import {
   sendDisputeResolvedEmail,
   sendDisputeEvidenceSubmittedEmail,
 } from '@api/lib/email.service';
-import { stellarClient } from './services/stellar-client';
-import { randomUUID } from 'crypto';
+import {
+  issueDisputeRefund,
+  resolveExistingDisputeRefund,
+} from './services/refund.service';
 
 const router = Router();
 router.use(authenticate);
 
 const ADMIN_ROLES = requireRoles('CLINIC_ADMIN', 'SUPER_ADMIN');
-const REFUND_WINDOW_DAYS = 30;
 const REVIEW_PERIOD_DAYS = 7;
 const REVIEW_PERIOD_MS = REVIEW_PERIOD_DAYS * 24 * 60 * 60 * 1000;
 
@@ -37,63 +38,7 @@ async function processRefund(
   | { ok: true; transactionHash: string; refundIntentId: string; refundAmount: number }
   | { ok: false; status: number; error: string }
 > {
-  const payment = await PaymentRecordModel.findOne({ intentId: dispute.paymentIntentId }).lean();
-  if (!payment) return { ok: false, status: 404, error: 'Original payment not found' };
-
-  const paymentDate = (payment as any).createdAt as Date;
-  const daysSince = (Date.now() - new Date(paymentDate).getTime()) / (1000 * 60 * 60 * 24);
-  if (daysSince > REFUND_WINDOW_DAYS) {
-    return {
-      ok: false,
-      status: 400,
-      error: `Refund window expired. Refunds must be issued within ${REFUND_WINDOW_DAYS} days of original payment.`,
-    };
-  }
-
-  const originalAmount = parseFloat(payment.amount);
-  const refundAmount = parseFloat(amount);
-  if (isNaN(refundAmount) || refundAmount <= 0 || refundAmount > originalAmount) {
-    return {
-      ok: false,
-      status: 400,
-      error: `Refund amount must be between 0 and ${originalAmount}`,
-    };
-  }
-
-  const memo = `refund-${dispute.paymentIntentId.slice(0, 16)}`;
-  const { transactionHash } = await stellarClient.issueRefund(
-    destinationPublicKey,
-    refundAmount.toString(),
-    memo
-  );
-
-  const refundIntentId = randomUUID();
-  await PaymentRecordModel.create({
-    intentId: refundIntentId,
-    clinicId,
-    patientId: dispute.patientId,
-    amount: refundAmount.toString(),
-    destination: destinationPublicKey,
-    memo,
-    status: 'confirmed',
-    txHash: transactionHash,
-    confirmedAt: new Date(),
-    assetCode: payment.assetCode || 'XLM',
-  });
-
-  await auditLog(
-    {
-      action: 'REFUND_ISSUED',
-      userId,
-      clinicId,
-      resourceType: 'PaymentDispute',
-      resourceId: String(dispute._id),
-      metadata: { refundIntentId, amount: refundAmount, transactionHash },
-    },
-    req
-  );
-
-  return { ok: true, transactionHash, refundIntentId, refundAmount };
+  return issueDisputeRefund(dispute, amount, destinationPublicKey, userId, clinicId, req);
 }
 
 /**
@@ -317,7 +262,12 @@ router.put('/disputes/:id/resolve', ADMIN_ROLES, async (req: Request, res: Respo
     // Automatic refund processing when resolved in the patient's favor.
     if (resolvedOutcome === 'patient_favored' || status === 'resolved_refund') {
       if (dispute.refundIntentId) {
-        return res.status(409).json({ error: 'Refund already issued for this dispute' });
+        const existingResolution = await resolveExistingDisputeRefund(dispute);
+        if (!existingResolution.canProceed) {
+          return res
+            .status(existingResolution.status)
+            .json({ error: existingResolution.error });
+        }
       }
       if (refundDestination && refundAmount != null) {
         const result = await processRefund(
@@ -397,8 +347,14 @@ router.post('/disputes/:id/refund', ADMIN_ROLES, async (req: Request, res: Respo
 
     const dispute = await PaymentDisputeModel.findOne({ _id: id, clinicId });
     if (!dispute) return res.status(404).json({ error: 'Dispute not found' });
-    if (dispute.refundIntentId)
-      return res.status(409).json({ error: 'Refund already issued for this dispute' });
+    if (dispute.refundIntentId) {
+      const existingResolution = await resolveExistingDisputeRefund(dispute);
+      if (!existingResolution.canProceed) {
+        return res
+          .status(existingResolution.status)
+          .json({ error: existingResolution.error });
+      }
+    }
 
     const result = await processRefund(
       dispute,

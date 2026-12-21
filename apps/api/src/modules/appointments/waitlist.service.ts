@@ -4,6 +4,7 @@ import { createNotification } from '@api/modules/notifications/notification.serv
 import { UserModel } from '@api/modules/auth/models/user.model';
 import { enqueue } from '@api/lib/email.service';
 import logger from '@api/utils/logger';
+import { formatAppointmentTimeInZone, resolveClinicTimeZone } from './timezone.utils';
 
 import { env } from '@api/config/env';
 const NOTIFY_WINDOW_HOURS = 48;
@@ -47,7 +48,8 @@ export async function notifyNextOnWaitlist(params: {
     return;
   }
 
-  const dateStr = scheduledAt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  const clinicTz = await resolveClinicTimeZone(clinicId);
+  const dateStr = formatAppointmentTimeInZone(scheduledAt, clinicTz);
 
   // In-app notification
   await createNotification({

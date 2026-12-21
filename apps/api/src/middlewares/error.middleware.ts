@@ -8,9 +8,7 @@ import { AppError, ErrorSeverity } from '../utils/app-error';
 import { ApiErrorCode } from '@health-watchers/types';
 import { sendApiError } from '../utils/api-response';
 import { errorAnalytics, ErrorCategory } from '../utils/error-analytics';
-
-import { env } from '@api/config/env';
-const isDev = env.NODE_ENV !== 'production';
+import { GENERIC_CORS_DENIED_MESSAGE, isCorsError } from './cors.middleware';
 
 const GENERIC_INTERNAL_MESSAGE =
   'An unexpected error occurred. Our team has been notified. Please try again or contact support if the problem persists.';
@@ -119,6 +117,27 @@ export function getErrorMetrics(): ErrorMetrics {
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   const ctx = requestContext(req);
 
+  // CORS rejections → 403 without exposing allow-list logic or inflating 5xx metrics
+  if (isCorsError(err)) {
+    trackError('medium', 'authorization');
+    errorAnalytics.recordError(
+      'CORS_NOT_ALLOWED',
+      ErrorCategory.AUTHORIZATION,
+      'medium',
+      req.user?.userId
+    );
+    logger.warn({ ...ctx, category: 'authorization' }, GENERIC_CORS_DENIED_MESSAGE);
+    sendApiError(
+      res,
+      403,
+      'authorization',
+      ApiErrorCode.FORBIDDEN,
+      GENERIC_CORS_DENIED_MESSAGE,
+      { requestId: req.requestId }
+    );
+    return;
+  }
+
   // AppError — structured application errors with severity and category
   if (err instanceof AppError) {
     trackError(err.severity, err.category);
@@ -144,7 +163,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
       {
         requestId: req.requestId,
         ...(err.context ? { details: err.context } : {}),
-        ...(isDev && err.stack ? { stack: err.stack } : {}),
       }
     );
     return;
@@ -223,15 +241,13 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     trackError('low', 'conflict');
     errorAnalytics.recordError('DUPLICATE_ENTRY', ErrorCategory.CONFLICT, 'low', req.user?.userId);
     const field = mongoErr.keyValue ? Object.keys(mongoErr.keyValue)[0] : 'field';
-    const value = mongoErr.keyValue?.[field];
-    const valueHint = value ? ` ("${value}")` : '';
     logger.warn({ ...ctx, field }, 'Duplicate key conflict');
     sendApiError(
       res,
       409,
       'conflict',
       ApiErrorCode.CONFLICT,
-      `A record with this ${field}${valueHint} already exists. Please use a unique value.`,
+      `A record with this ${field} already exists. Please use a unique value.`,
       { requestId: req.requestId, details: { field } }
     );
     return;
@@ -293,16 +309,15 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   // Report unexpected errors to Sentry (skips 4xx — those are expected)
   Sentry.captureException(err);
 
-  // Never leak internal error details to clients in production.
-  // The response envelope is limited to { error, message, requestId }.
-  const stack = isDev && err instanceof Error ? err.stack : undefined;
+  // Never leak internal error details or stack traces to clients.
+  // The response envelope is limited to { error, code, message, requestId }.
   sendApiError(
     res,
     500,
     'internal',
     ApiErrorCode.INTERNAL_SERVER_ERROR,
     GENERIC_INTERNAL_MESSAGE,
-    { requestId: req.requestId, ...(stack ? { stack } : {}) }
+    { requestId: req.requestId }
   );
 }
 

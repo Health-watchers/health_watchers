@@ -1,14 +1,10 @@
 import { ApiErrorCode } from '@health-watchers/types';
 import { webConfig } from './config';
 
-if (!webConfig.api.url) {
-  console.warn('⚠️ NEXT_PUBLIC_API_URL is not set. API calls may fail.');
-}
-
 export const API_URL = webConfig.api.url;
 
-// Normalised /api/v1 base — handles trailing slashes and already-versioned URLs
-export const API_V1 = API_URL.endsWith('/api/v1') ? API_URL : webConfig.api.v1BaseUrl;
+// Normalised /api/v1 base — derived from the single source of truth in lib/config.ts
+export const API_V1 = webConfig.api.v1BaseUrl;
 
 export class ApiError extends Error {
   constructor(

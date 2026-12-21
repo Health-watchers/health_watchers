@@ -40,12 +40,16 @@ export interface User {
   email: string;
   password: string;
   role: AppRole;
+  roleVersion?: number;
+  roleChangedAt?: Date;
   clinicId: Types.ObjectId;
   patientId?: Types.ObjectId; // set when role === 'PATIENT'
   isActive: boolean;
   createdBy?: Types.ObjectId;
   emailVerified: boolean;
   emailVerificationTokenHash?: string;
+  invitationTokenHash?: string;
+  invitationTokenExpiresAt?: Date;
   mfaEnabled: boolean;
   mfaSecret?: string;
   mfaBackupCodes?: string[]; // hashed backup codes
@@ -93,10 +97,24 @@ const userSchema = new Schema(
     },
     password: { type: String, required: true },
     role: { type: String, enum: ROLES, required: true },
+    roleVersion: { type: Number, default: 0, min: 0 },
+    roleChangedAt: { type: Date, required: false, default: undefined },
     patientId: { type: Schema.Types.ObjectId, ref: 'Patient', default: undefined },
     emailVerified: { type: Boolean, default: false },
     emailVerificationTokenHash: {
       type: String,
+      required: false,
+      select: false,
+      default: undefined,
+    },
+    invitationTokenHash: {
+      type: String,
+      required: false,
+      select: false,
+      default: undefined,
+    },
+    invitationTokenExpiresAt: {
+      type: Date,
       required: false,
       select: false,
       default: undefined,

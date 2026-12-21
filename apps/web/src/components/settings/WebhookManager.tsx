@@ -2,9 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Button, Card, CardHeader, CardTitle, CardContent, Modal } from '@/components/ui';
-import { webConfig } from '@/lib/config';
-
-const API_BASE = webConfig.api.url || 'http://localhost:3001';
+import { ApiError, apiV1Fetch } from '@/lib/api';
 
 const ALL_EVENTS = [
   'payment.confirmed',
@@ -87,22 +85,13 @@ export default function WebhookManager() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
 
-  const getToken = () =>
-    typeof window !== 'undefined' ? localStorage.getItem('accessToken') || '' : '';
-
   const fetchWebhooks = useCallback(async () => {
     setLoading(true);
     try {
-      const [whRes, statsRes] = await Promise.all([
-        fetch(`${API_BASE}/api/v1/webhooks`, {
-          headers: { Authorization: `Bearer ${getToken()}` },
-        }),
-        fetch(`${API_BASE}/api/v1/webhooks/stats/overview`, {
-          headers: { Authorization: `Bearer ${getToken()}` },
-        }),
+      const [whJson, statsJson] = await Promise.all([
+        apiV1Fetch('/webhooks'),
+        apiV1Fetch('/webhooks/stats/overview'),
       ]);
-      const whJson = await whRes.json();
-      const statsJson = await statsRes.json();
       if (whJson.status === 'success') setWebhooks(whJson.data);
       if (statsJson.status === 'success') setStats(statsJson.data);
     } finally {
@@ -117,10 +106,7 @@ export default function WebhookManager() {
   const fetchDeliveries = async (webhookId: string) => {
     setDetailLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/webhooks/${webhookId}/deliveries`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
-      const json = await res.json();
+      const json = await apiV1Fetch(`/webhooks/${webhookId}/deliveries`);
       if (json.status === 'success') setDeliveries(json.data);
     } finally {
       setDetailLoading(false);
@@ -130,10 +116,7 @@ export default function WebhookManager() {
   const fetchEventLogs = async (webhookId: string) => {
     setDetailLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/webhooks/${webhookId}/events`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
-      const json = await res.json();
+      const json = await apiV1Fetch(`/webhooks/${webhookId}/events`);
       if (json.status === 'success') setEventLogs(json.data.events);
     } finally {
       setDetailLoading(false);
@@ -157,9 +140,8 @@ export default function WebhookManager() {
   };
 
   const handleRetry = async (webhookId: string, deliveryId: string) => {
-    await fetch(`${API_BASE}/api/v1/webhooks/${webhookId}/deliveries/${deliveryId}/retry`, {
+    await apiV1Fetch(`/webhooks/${webhookId}/deliveries/${deliveryId}/retry`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${getToken()}` },
     });
     await fetchDeliveries(webhookId);
   };
@@ -168,9 +150,8 @@ export default function WebhookManager() {
   const handleSendTest = async (webhookId: string) => {
     setSendingTest(true);
     try {
-      await fetch(`${API_BASE}/api/v1/webhooks/${webhookId}/test`, {
+      await apiV1Fetch(`/webhooks/${webhookId}/test`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${getToken()}` },
       });
       setActiveTab('deliveries');
       await fetchDeliveries(webhookId);
@@ -180,12 +161,8 @@ export default function WebhookManager() {
   };
 
   const handleToggle = async (webhook: Webhook) => {
-    await fetch(`${API_BASE}/api/v1/webhooks/${webhook.id}`, {
+    await apiV1Fetch(`/webhooks/${webhook.id}`, {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${getToken()}`,
-      },
       body: JSON.stringify({ isActive: !webhook.isActive }),
     });
     fetchWebhooks();
@@ -193,9 +170,8 @@ export default function WebhookManager() {
 
   const handleDelete = async (webhook: Webhook) => {
     if (!confirm(`Delete webhook for ${webhook.url}? This cannot be undone.`)) return;
-    await fetch(`${API_BASE}/api/v1/webhooks/${webhook.id}`, {
+    await apiV1Fetch(`/webhooks/${webhook.id}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${getToken()}` },
     });
     setSelectedWebhook(null);
     fetchWebhooks();
@@ -330,7 +306,6 @@ export default function WebhookManager() {
             setShowCreateForm(false);
             fetchWebhooks();
           }}
-          getToken={getToken}
         />
       )}
 
@@ -484,11 +459,9 @@ export default function WebhookManager() {
 function CreateWebhookForm({
   onClose,
   onCreated,
-  getToken,
 }: {
   onClose: () => void;
   onCreated: () => void;
-  getToken: () => string;
 }) {
   const [url, setUrl] = useState('');
   const [description, setDescription] = useState('');
@@ -510,12 +483,8 @@ function CreateWebhookForm({
     setCreating(true);
     setError('');
     try {
-      const res = await fetch(`${API_BASE}/api/v1/webhooks`, {
+      const json = await apiV1Fetch('/webhooks', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${getToken()}`,
-        },
         body: JSON.stringify({
           url: url.trim(),
           events: selectedEvents,
@@ -527,14 +496,13 @@ function CreateWebhookForm({
           },
         }),
       });
-      const json = await res.json();
       if (json.status === 'success') {
         onCreated();
       } else {
         setError(json.message || 'Failed to create webhook');
       }
-    } catch {
-      setError('Network error');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Network error');
     } finally {
       setCreating(false);
     }
