@@ -48,7 +48,9 @@ api:
         cpu: "500m"
     pdb:
       enabled: true
-      minAvailable: 1
+      # maxUnavailable (not minAvailable): with a single worker replica,
+      # minAvailable: 1 would block every node drain.
+      maxUnavailable: 1
     livenessProbe:
       initialDelaySeconds: 30
       periodSeconds: 30

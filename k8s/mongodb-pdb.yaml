@@ -1,0 +1,16 @@
+# Keeps the MongoDB replica set quorate during voluntary disruptions (node
+# drains, cluster upgrades): with 3 members, at most 1 may be evicted at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mongodb
+  namespace: health-watchers
+  labels:
+    app.kubernetes.io/name: mongodb
+    app.kubernetes.io/component: database
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mongodb
+      app.kubernetes.io/component: database

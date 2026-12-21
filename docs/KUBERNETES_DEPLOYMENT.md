@@ -474,6 +474,30 @@ kubectl describe deployment api -n health-watchers
 kubectl logs deployment/api -n health-watchers
 ```
 
+## Disruption Budget Coverage
+
+Every multi-replica workload must be selected by a `PodDisruptionBudget` (PDB), and no PDB may forbid
+all voluntary disruptions. `scripts/k8s/pdb-coverage.js` audits rendered manifests (raw `k8s/` files or
+`helm template` output) and runs in CI (`Infrastructure Validation` workflow):
+
+```bash
+npm run audit:pdb                                   # audit k8s/
+helm template hw helm/health-watchers -f helm/health-watchers/values-production.yaml \
+  | node scripts/k8s/pdb-coverage.js --format markdown /dev/stdin
+```
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `NO_PDB` | error | Workload with 2+ effective replicas that no PDB selects |
+| `PDB_BLOCKS_DRAIN` | error | PDB allows 0 voluntary disruptions (e.g. `minAvailable` >= replicas), so node drains hang |
+| `UNSAFE_PDB` | error | PDB sets neither or both of `minAvailable` / `maxUnavailable` |
+| `SINGLE_REPLICA` | warning | Workload that runs a single replica; a PDB cannot prevent downtime |
+| `ORPHAN_PDB` | warning | PDB whose selector matches no audited workload |
+
+Effective replicas use the HPA `minReplicas` when an HorizontalPodAutoscaler targets the workload.
+Options: `--format text|json|markdown`, `--output <file>`, `--strict` (warnings fail the run).
+The report only reads workload/PDB/HPA metadata; Secret contents are never read or printed.
+
 ## Scaling and Updates
 
 ### Manual Scaling

@@ -8,7 +8,7 @@ metadata:
     {{- include "health-watchers.labels" . | nindent 4 }}
     app.kubernetes.io/component: api-worker
 spec:
-  minAvailable: {{ .Values.api.worker.pdb.minAvailable }}
+  maxUnavailable: {{ .Values.api.worker.pdb.maxUnavailable }}
   selector:
     matchLabels:
       app: api-worker
