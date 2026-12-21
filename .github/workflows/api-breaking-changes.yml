@@ -134,6 +134,15 @@ jobs:
             echo "breaking_count=0" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Summarize contract changes (no external tooling)
+        if: steps.drift.outputs.has_drift == 'false'
+        run: |
+          node scripts/api-contract/review.js \
+            --base /tmp/openapi-base.json \
+            --head /tmp/openapi-new.json \
+            --output /tmp/api-contract-review.md
+          cat /tmp/api-contract-review.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload diff reports
         if: always()
         uses: actions/upload-artifact@65462800fd760344b1b7faa438b2069b0a1e7c59 # v4.3.3
@@ -142,6 +151,7 @@ jobs:
           path: |
             /tmp/breaking-changes.json
             /tmp/api-diff.md
+            /tmp/api-contract-review.md
           if-no-files-found: ignore
 
       - name: Comment PR with API changes
