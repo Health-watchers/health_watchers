@@ -36,6 +36,7 @@
     "audit:secrets:since-main": "ts-node scripts/audit-secrets.ts -- --mode=commits",
     "audit:pdb": "node scripts/k8s/pdb-coverage.js k8s",
     "test:infra": "node --test scripts/k8s/__tests__/*.test.js",
+    "validate:helm-values": "bash scripts/helm/validate-values.sh",
     "i18n:check": "ts-node --transpile-only -O '{\"module\":\"commonjs\",\"moduleResolution\":\"node\"}' scripts/check-translations.ts",
     "i18n:sync": "ts-node --transpile-only -O '{\"module\":\"commonjs\",\"moduleResolution\":\"node\"}' scripts/sync-translations.ts",
     "setup:hooks": "bash scripts/setup-git-hooks.sh",

@@ -1,0 +1,5 @@
+# expect: api.resources.limits.memory
+api:
+  resources:
+    limits:
+      memory: "256 MB"

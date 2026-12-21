@@ -1,0 +1,4 @@
+# expect: NODE_ENV
+api:
+  env:
+    NODE_ENV: prod

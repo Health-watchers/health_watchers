@@ -320,3 +320,20 @@ limitRange:
       storage: "50Gi"
     min:
       storage: "1Gi"
+
+# Image pull secrets applied to the migration Job (e.g. [{name: ghcr-pull}]).
+imagePullSecrets: []
+
+# ── Database migrations (pre-install / pre-upgrade Job) ──────────────────────
+migrations:
+  enabled: false
+  backoffLimit: 0
+  # Optional: take MONGODB_URI from an existing Secret, e.g. {name: hw-secrets, key: MONGO_URI}
+  mongoUriSecret: null
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
