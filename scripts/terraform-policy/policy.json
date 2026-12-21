@@ -1,0 +1,94 @@
+{
+  "labels": {
+    "infrastructure": "infrastructure",
+    "highRisk": "high-risk-infra"
+  },
+  "approvals": {
+    "medium": 1,
+    "high": 2
+  },
+  "pathRules": [
+    {
+      "prefix": "terraform/bootstrap/",
+      "level": "high",
+      "reason": "Remote state backend (state bucket, lock table, KMS key)"
+    },
+    {
+      "prefix": "terraform/modules/database/",
+      "level": "high",
+      "reason": "Database cluster holding PHI"
+    },
+    {
+      "prefix": "terraform/modules/secrets/",
+      "level": "high",
+      "reason": "Secrets and encryption keys"
+    },
+    {
+      "prefix": "terraform/modules/backup-dr/",
+      "level": "high",
+      "reason": "Backup and disaster-recovery vault"
+    },
+    {
+      "prefix": "terraform/modules/networking/",
+      "level": "high",
+      "reason": "Network boundaries and security groups"
+    },
+    {
+      "prefix": "terraform/environments/production/",
+      "level": "high",
+      "reason": "Production environment"
+    },
+    {
+      "prefix": "terraform/modules/",
+      "level": "medium",
+      "reason": "Shared infrastructure module"
+    },
+    {
+      "prefix": "terraform/environments/",
+      "level": "medium",
+      "reason": "Non-production environment"
+    },
+    {
+      "prefix": "terraform/versions.tf",
+      "level": "medium",
+      "reason": "Terraform and provider version pins"
+    },
+    {
+      "prefix": "terraform/",
+      "level": "medium",
+      "reason": "Other infrastructure code"
+    }
+  ],
+  "statefulResourceTypes": [
+    "aws_docdb_cluster",
+    "aws_docdb_cluster_instance",
+    "aws_db_instance",
+    "aws_rds_cluster",
+    "aws_s3_bucket",
+    "aws_dynamodb_table",
+    "aws_kms_key",
+    "aws_kms_alias",
+    "aws_secretsmanager_secret",
+    "aws_backup_vault",
+    "aws_backup_plan",
+    "aws_efs_file_system",
+    "aws_ebs_volume",
+    "aws_cloudwatch_log_group"
+  ],
+  "sensitiveResourceTypes": [
+    "aws_iam_role",
+    "aws_iam_policy",
+    "aws_iam_role_policy",
+    "aws_iam_role_policy_attachment",
+    "aws_iam_user",
+    "aws_kms_key",
+    "aws_kms_key_policy",
+    "aws_security_group",
+    "aws_security_group_rule",
+    "aws_s3_bucket_policy",
+    "aws_s3_bucket_public_access_block",
+    "aws_lb_listener",
+    "aws_acm_certificate",
+    "aws_secretsmanager_secret_policy"
+  ]
+}

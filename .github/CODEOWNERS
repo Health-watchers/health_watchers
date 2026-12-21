@@ -38,3 +38,7 @@
 # Documentation
 /*.md @Health-watchers/core-team
 /SECURITY.md @Health-watchers/security-team
+
+# Infrastructure changes are risk-gated (see docs/TERRAFORM_CHANGE_POLICY.md)
+/terraform/ @Health-watchers/core-team
+/scripts/terraform-policy/ @Health-watchers/core-team
