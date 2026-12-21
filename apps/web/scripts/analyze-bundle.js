@@ -60,7 +60,6 @@ function loadTotalBudget() {
   }
   return DEFAULT_TOTAL_BUDGET;
 }
-=======
 
 function analyzeBundle() {
   const BUNDLE_BUDGET = loadBudget();
