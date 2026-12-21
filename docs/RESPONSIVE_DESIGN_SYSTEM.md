@@ -21,12 +21,23 @@ All styles are **mobile-first**: the base styles target the smallest screen, and
 | `2xl`  | 1536px  | Large desktops         |
 
 ```ts
-// tailwind.config.ts — the xs breakpoint is a custom addition (issue #1221)
+// apps/web/tailwind.config.ts — single canonical Tailwind configuration
+// Breakpoints: xs (480px) is a custom addition (issue #1221); sm/md/lg/xl/2xl are Tailwind defaults
 screens: {
   xs: '480px',
-  // sm/md/lg/xl/2xl are Tailwind defaults
 }
+
+// Responsive touch-target and safe-area tokens & utilities (consolidated from tailwind.config.responsive.js)
+minWidth: { touch: '44px' }
+minHeight: { touch: '44px' }
+spacing: {
+  'safe-bottom': 'env(safe-area-inset-bottom)',
+  'safe-top': 'env(safe-area-inset-top)',
+}
+// Utility classes registered via Tailwind plugin: .touch-target, .safe-area-bottom, .safe-area-top
 ```
+
+> **Single source of truth:** All Tailwind theme breakpoints, touch-target utilities, and safe-area spacing live in [`apps/web/tailwind.config.ts`](../apps/web/tailwind.config.ts). TypeScript layout constants live in [`apps/web/src/lib/design-system.ts`](../apps/web/src/lib/design-system.ts). See also [Design Token Pipeline](./design/DESIGN_TOKEN_PIPELINE.md).
 
 ---
 

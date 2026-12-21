@@ -147,7 +147,22 @@ export const mfaBackupCodesRegenerateSchema = z
     message: 'Either a TOTP code or an existing backup code is required',
   });
 
+export const acceptInvitationSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/i, 'Invalid invitation token'),
+  newPassword: passwordSchema,
+  fullName: z.string().trim().min(1).max(100).optional(),
+});
+
+export const revokeInvitationSchema = z.object({
+  userId: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid userId'),
+  reason: z
+    .enum(['role_changed', 'user_deactivated', 'manual_revocation', 'clinic_changed'])
+    .optional(),
+});
+
 export type LoginDto = z.infer<typeof loginSchema>;
+export type AcceptInvitationDto = z.infer<typeof acceptInvitationSchema>;
+export type RevokeInvitationDto = z.infer<typeof revokeInvitationSchema>;
 export type RegisterDto = z.infer<typeof registerSchema>;
 export type RefreshDto = z.infer<typeof refreshSchema>;
 export type LogoutDto = z.infer<typeof logoutSchema>;

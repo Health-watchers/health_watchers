@@ -16,7 +16,14 @@ A small, dependency-light client for the Health Watchers API
 """
 
 from .client import HealthWatchersAPIError, HealthWatchersClient, HealthWatchersError
-from .webhooks import compute_webhook_signature, verify_webhook_signature
+from .webhooks import (
+    DEFAULT_TOLERANCE_SECONDS,
+    compute_webhook_signature,
+    compute_webhook_signature_v1,
+    verify_legacy_webhook_signature,
+    verify_webhook_signature,
+    verify_webhook_signature_v1,
+)
 
 __version__ = "0.1.0"
 
@@ -24,7 +31,11 @@ __all__ = [
     "HealthWatchersClient",
     "HealthWatchersError",
     "HealthWatchersAPIError",
+    "DEFAULT_TOLERANCE_SECONDS",
     "verify_webhook_signature",
+    "verify_webhook_signature_v1",
+    "verify_legacy_webhook_signature",
     "compute_webhook_signature",
+    "compute_webhook_signature_v1",
     "__version__",
 ]

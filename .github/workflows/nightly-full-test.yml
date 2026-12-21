@@ -4,6 +4,9 @@ on:
   schedule:
     # Run every night at 2 AM UTC
     - cron: '0 2 * * *'
+  push:
+    branches:
+      - 'release/**'
   workflow_dispatch:  # Allow manual trigger
 
 env:
@@ -148,17 +151,10 @@ jobs:
           path: apps/web/playwright-report/
           retention-days: 30
 
-  e2e-all-browsers:
-    name: E2E Critical Journeys (All Browsers)
+  stellar-testnet-integration:
+    name: Stellar Testnet Integration Suite
     runs-on: ubuntu-latest
-    needs: full-test-suite
-    timeout-minutes: 30
-
-    services:
-      mongodb:
-        image: mongo:7.0
-        ports:
-          - 27017:27017
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v4
@@ -172,59 +168,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install all Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-        working-directory: apps/web
-
-      - name: Seed test data
-        run: npm run seed
+      - name: Run Stellar testnet integration suite
+        id: stellar-testnet
+        run: npm run test:testnet --workspace=stellar-service
         env:
-          MONGO_URI: mongodb://localhost:27017/health_watchers_e2e
-          NODE_ENV: development
-
-      - name: Start API server
-        run: npm run dev --workspace=api &
-        env:
-          MONGO_URI: mongodb://localhost:27017/health_watchers_e2e
-          JWT_ACCESS_TOKEN_SECRET: e2e-access-secret-32-chars-long!!
-          JWT_REFRESH_TOKEN_SECRET: e2e-refresh-secret-32-chars-long!
+          NODE_ENV: test
           STELLAR_NETWORK: testnet
-          NODE_ENV: development
-          PORT: 3001
+          STELLAR_DRY_RUN: 'false'
 
-      - name: Start web server
-        run: npm run dev --workspace=web &
-        env:
-          NEXT_PUBLIC_API_URL: http://localhost:3001
-          NEXT_PUBLIC_STELLAR_NETWORK: testnet
-
-      - name: Wait for servers
-        run: npx wait-on http://localhost:3001/health http://localhost:3000 --timeout 60000
-
-      - name: Run Playwright E2E suite across Chromium, Firefox, and WebKit
-        run: npm run test:e2e --workspace=web
-        env:
-          PLAYWRIGHT_BASE_URL: http://localhost:3000
-          PLAYWRIGHT_ALL_BROWSERS: 'true'
-          E2E_DOCTOR_EMAIL: ${{ secrets.E2E_DOCTOR_EMAIL || 'doctor@seed.dev' }}
-          E2E_DOCTOR_PASSWORD: ${{ secrets.E2E_DOCTOR_PASSWORD || 'Seed@1234!' }}
-          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL || 'clinicadmin@seed.dev' }}
-          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD || 'Seed@1234!' }}
-
-      - name: Upload Playwright report
+      - name: Publish Stellar testnet summary
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nightly-playwright-report
-          path: apps/web/playwright-report/
-          retention-days: 14
-          if-no-files-found: ignore
+        run: |
+          echo "## 🌟 Stellar Testnet Integration Suite" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Branch / Ref:** ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Outcome:** ${{ steps.stellar-testnet.outcome }}" >> $GITHUB_STEP_SUMMARY
 
-      - name: Upload traces and videos on failure
+      - name: Notify on Stellar testnet failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: slackapi/slack-github-action@v1.24.0
         with:
-          name: nightly-playwright-traces-and-videos
-          path: apps/web/test-results/
-          retention-days: 14
-          if-no-files-found: ignore
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "❌ *Stellar Testnet Integration Suite FAILED* on `${{ github.ref_name }}`\n<https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Run>"
+            }
+        continue-on-error: true

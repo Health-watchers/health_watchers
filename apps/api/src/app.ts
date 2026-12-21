@@ -7,6 +7,11 @@ import express from 'express';
 import helmet from 'helmet';
 import cors, { type CorsOptions } from 'cors';
 import {
+  createCorsOriginValidator,
+  parseAllowedOrigins,
+} from './middlewares/cors.middleware';
+import { closeSocket, initSocket } from './realtime/socket';
+import {
   createCompressionMiddleware,
   compressionMetricsEndpoint,
 } from './middlewares/compression.middleware';
@@ -100,17 +105,10 @@ app.use(
 app.use(createCompressionMiddleware());
 
 // ── CORS ──────────────────────────────────────────────────────────────────────
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000')
-  .split(',')
-  .map((o) => o.trim())
-  .filter(Boolean);
+const allowedOrigins = parseAllowedOrigins(process.env.ALLOWED_ORIGINS);
 
 const corsOptions: CorsOptions = {
-  origin: (origin, callback) => {
-    // Allow server-to-server requests (no origin) and listed origins.
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    return callback(new Error(`CORS: origin '${origin}' not allowed`));
-  },
+  origin: createCorsOriginValidator({ allowedOrigins, source: 'http' }),
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Request-ID'],
@@ -348,9 +346,6 @@ async function startServer() {
     logger.info({ service: 'api' }, 'Socket.IO server ready for real-time connections');
   });
 
-  // Initialise Socket.IO on the same HTTP server
-  initSocket(server);
-  logger.info({ service: 'api' }, 'Socket.IO initialised');
   // #1433 — every background job runs through the distributed BullMQ scheduler:
   // each schedule executes once per tick across all replicas.
   startJobScheduler().catch((err) => logger.error({ err }, '[job-registry] failed to start'));
@@ -387,7 +382,7 @@ async function startServer() {
   }, 15_000);
 
   registerGracefulShutdown(server, {
-    stopJobs: [stopJobScheduler],
+    stopJobs: [stopJobScheduler, closeSocket],
   });
 }
 

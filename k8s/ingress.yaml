@@ -27,7 +27,6 @@ metadata:
       location ~ ^/(api/v2/(admin|migrations|error-analytics|rate-limit-config|cache-debug)|api/v1/(replication|sharding)|api/docs)(/|$) {
         return 404;
       }
-=======
 spec:
   ingressClassName: nginx
   tls:
@@ -70,3 +69,53 @@ spec:
                 name: web
                 port:
                   number: 3000
+---
+# Dedicated Socket.IO Ingress (/socket.io -> api)
+#
+# Sticky sessions (cookie affinity) are required across multiple API replicas
+# (HPA) whenever Socket.IO's HTTP long-polling transport is enabled (default
+# transports: ['websocket', 'polling']), ensuring the Engine.IO handshake and
+# subsequent polling requests reach the same API pod before upgrading to WebSocket.
+# Cross-pod event fan-out is handled by @socket.io/redis-adapter in API pods
+# and @socket.io/redis-emitter in worker pods.
+#
+# Alternative: if sticky sessions are unavailable at the load balancer, both
+# API (`apps/api/src/realtime/socket.ts`) and web (`apps/web/src/lib/api-config.ts`)
+# must restrict Socket.IO to `transports: ['websocket']` only.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: health-watchers-socket
+  namespace: health-watchers
+  labels:
+    app.kubernetes.io/name: health-watchers
+    app.kubernetes.io/component: ingress-realtime
+  annotations:
+    cert-manager.io/cluster-issuer: 'letsencrypt-prod'
+    nginx.ingress.kubernetes.io/ssl-redirect: 'true'
+    nginx.ingress.kubernetes.io/force-ssl-redirect: 'true'
+    nginx.ingress.kubernetes.io/affinity: 'cookie'
+    nginx.ingress.kubernetes.io/affinity-mode: 'persistent'
+    nginx.ingress.kubernetes.io/session-cookie-name: 'hw-socketio-route'
+    nginx.ingress.kubernetes.io/session-cookie-expires: '172800'
+    nginx.ingress.kubernetes.io/session-cookie-max-age: '172800'
+    nginx.ingress.kubernetes.io/session-cookie-samesite: 'Lax'
+    nginx.ingress.kubernetes.io/proxy-read-timeout: '3600'
+    nginx.ingress.kubernetes.io/proxy-send-timeout: '3600'
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - app.healthwatchers.example.com
+      secretName: health-watchers-tls
+  rules:
+    - host: app.healthwatchers.example.com
+      http:
+        paths:
+          - path: /socket.io
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 3001

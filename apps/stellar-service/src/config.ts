@@ -62,7 +62,7 @@ if (usesMainnetHorizon && !cfg.MAINNET_CONFIRMED) {
 // ── Exported config ─────────────────────────────────────────────────
 
 function getHorizonUrls(): string[] {
-  if (customHorizonUrls.length > 0) return customHorizonUrls;
+  if (customHorizonUrls && customHorizonUrls.length > 0) return customHorizonUrls;
   if (isMainnet) {
     return ['https://horizon.stellar.org', 'https://horizon.stellar.lobstr.co'];
   }

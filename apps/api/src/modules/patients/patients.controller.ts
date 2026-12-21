@@ -1,5 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { Types } from 'mongoose';
+import { Error as MongooseError, Types } from 'mongoose';
+import { ApiErrorCode } from '@health-watchers/types';
+import logger from '@api/utils/logger';
 import { PatientModel } from './models/patient.model';
 import { PatientCounterModel } from './models/patient-counter.model';
 import { toPatientResponse } from './patients.transformer';
@@ -9,7 +11,7 @@ import { portalMessageCreateSchema } from '../portal/portal.validation';
 import { sendMail } from '@api/lib/email.service';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginate, parsePagination } from '../../utils/paginate';
-import { textSearch } from '../../utils/text-search';
+import { textSearch } from '../../shared/repository';
 import { emitToClinic, emitToUser } from '@api/realtime/socket';
 import { authenticate, requireRoles } from '@api/middlewares/auth.middleware';
 import { validateRequest } from '@api/middlewares/validate.middleware';
@@ -62,6 +64,34 @@ const ALLOWED_PATCH_FIELDS = new Set([
   'address',
 ]);
 
+function handlePatientSearchError(req: Request, res: Response, err: unknown) {
+  const errName = err instanceof Error ? err.name : 'UnknownError';
+  logger.error(
+    {
+      requestId: req.requestId,
+      clinicId: req.user?.clinicId,
+      errorName: errName,
+    },
+    'Patient search failed'
+  );
+
+  if (err instanceof MongooseError.CastError || err instanceof MongooseError.ValidationError) {
+    return res.status(400).json({
+      error: 'ValidationError',
+      code: ApiErrorCode.VALIDATION_ERROR,
+      message: 'Invalid patient search parameters',
+      requestId: req.requestId,
+    });
+  }
+
+  return res.status(500).json({
+    error: 'InternalError',
+    code: ApiErrorCode.INTERNAL_SERVER_ERROR,
+    message: 'Patient search failed. Please try again later.',
+    requestId: req.requestId,
+  });
+}
+
 async function nextSystemId(clinicId: string): Promise<string> {
   const counter = await PatientCounterModel.findOneAndUpdate(
     { _id: clinicId },
@@ -100,9 +130,30 @@ router.get(
   '/',
   validateRequest({ query: patientQuerySchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const rawCursor =
+      typeof req.query.cursor === 'string' && req.query.cursor.trim().length > 0
+        ? req.query.cursor.trim()
+        : undefined;
+    const hasExplicitOffset = req.query.page !== undefined || req.query.offset !== undefined;
+
+    if (rawCursor && hasExplicitOffset) {
+      return res.status(400).json({
+        error: 'ValidationError',
+        message: 'Cannot combine cursor with page or offset pagination parameters',
+      });
+    }
+
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
-    const filter: Record<string, any> = { isActive: true };
+    const activeParam = req.query.active;
+    const isActive =
+      typeof activeParam === 'boolean'
+        ? activeParam
+        : activeParam === undefined
+          ? true
+          : activeParam !== 'false';
+
+    const filter: Record<string, any> = { isActive };
     // Only SUPER_ADMIN may cross clinic boundaries; everyone else is scoped to their own clinic
     // regardless of what the query param says (cross-clinic PHI access — see PENTEST_FINDINGS FIND-004).
     filter.clinicId =
@@ -110,27 +161,31 @@ router.get(
         ? req.query.clinicId
         : req.user!.clinicId;
 
+    if (typeof req.query.sex === 'string' && req.query.sex) {
+      filter.sex = req.query.sex;
+    }
+    if (typeof req.query.riskLevel === 'string' && req.query.riskLevel) {
+      filter.riskLevel = req.query.riskLevel;
+    }
+
     // #1604 — Full-text search path: when `q` is present, use the text index and rank by score.
     const q = String(req.query.q ?? '')
       .trim()
       .slice(0, 100);
     if (q) {
-      const result = await textSearch(PatientModel, q, filter, page, limit);
-      return res.json({
-        status: 'success',
-        data: result.data.map((doc: any) => ({
-          ...toPatientResponse(doc),
-          score: doc.score,
-        })),
-        meta: result.meta,
-      });
-    }
-
-    // #1069 — Cache patient list by clinicId + page + limit (TTL: 60 s)
-    const cacheKey = `patients:list:${filter.clinicId}:page=${page}:limit=${limit}`;
-    const cached = await cache.get<{ data: unknown[]; pagination: unknown }>(cacheKey);
-    if (cached !== null) {
-      return res.json({ status: 'success', ...cached });
+      try {
+        const result = await textSearch(PatientModel as any, filter, q, { page, limit });
+        return res.json({
+          status: 'success',
+          data: result.data.map((doc: any) => ({
+            ...toPatientResponse(doc),
+            score: doc.score,
+          })),
+          meta: result.meta,
+        });
+      } catch (err) {
+        return handlePatientSearchError(req, res, err);
+      }
     }
 
     // #1069 — Selective field projection: only the fields needed for the list view
@@ -149,31 +204,35 @@ router.get(
       createdAt: 1,
     };
 
-    // #1069 — Force the compound index that covers clinicId + isActive for this list query
-    const result = await paginate(
-      PatientModel,
-      filter,
-      page,
-      limit,
-      { createdAt: -1 },
-      {
-        projection: listProjection,
-        hint: 'clinicId_1_isActive_1',
-      }
-    );
+    try {
+      // #1069 — Force the compound index that covers clinicId + isActive for this list query
+      const result = await paginate(
+        PatientModel,
+        filter,
+        page,
+        limit,
+        { createdAt: -1 },
+        {
+          projection: listProjection,
+          hint: 'clinicId_1_isActive_1',
+        }
+      );
 
-    const payload = {
-      data: result.data.map(toPatientResponse),
-      pagination: result.meta,
-    };
+      const payload = {
+        data: result.data.map(toPatientResponse),
+        pagination: (result as any).meta ?? result.pagination,
+      };
 
-    // Cache the response payload (exclude status wrapper for reuse)
-    await cache.set(cacheKey, payload, 60);
+      // Cache the response payload (exclude status wrapper for reuse)
+      await cache.set(cacheKey, payload, 60);
 
-    return res.json({
-      status: 'success',
-      ...payload,
-    });
+      return res.json({
+        status: 'success',
+        ...payload,
+      });
+    } catch (err) {
+      return handlePatientSearchError(req, res, err);
+    }
   })
 );
 
@@ -182,6 +241,19 @@ router.get(
   '/search',
   validateRequest({ query: patientSearchQuerySchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const rawCursor =
+      typeof req.query.cursor === 'string' && req.query.cursor.trim().length > 0
+        ? req.query.cursor.trim()
+        : undefined;
+    const hasExplicitOffset = req.query.page !== undefined || req.query.offset !== undefined;
+
+    if (rawCursor && hasExplicitOffset) {
+      return res.status(400).json({
+        error: 'ValidationError',
+        message: 'Cannot combine cursor with page or offset pagination parameters',
+      });
+    }
+
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
 
@@ -194,10 +266,16 @@ router.get(
 
     // Active filter — default true
     const activeParam = req.query.active;
-    filter.isActive = activeParam === undefined ? true : activeParam !== 'false';
+    filter.isActive =
+      typeof activeParam === 'boolean'
+        ? activeParam
+        : activeParam === undefined
+          ? true
+          : activeParam !== 'false';
 
-    // Sex filter
+    // Sex and riskLevel filters
     if (req.query.sex) filter.sex = req.query.sex;
+    if (req.query.riskLevel) filter.riskLevel = req.query.riskLevel;
 
     // Age range → date-of-birth range
     const now = new Date();
@@ -227,22 +305,43 @@ router.get(
     let data: any[];
     let total: number;
 
-    if (q) {
-      // #1604 — Use the shared text-search helper (text index + relevance scoring)
-      const result = await textSearch(PatientModel, q, filter, page, limit);
-      data = result.data;
-      total = result.meta.total;
-    } else {
-      // No query — return paginated list sorted by lastName
-      const result = await paginate(PatientModel, filter, page, limit, { lastName: 1 });
-      data = result.data;
-      total = result.meta.total;
+    try {
+      if (q) {
+        // #1604 — Use the shared text-search helper (text index + relevance scoring)
+        const result = await textSearch(PatientModel as any, filter, q, { page, limit });
+        data = result.data;
+        total = result.meta.total;
+      } else {
+        // No query — return paginated list sorted by lastName
+        const result = await paginate(PatientModel, filter, page, limit, { lastName: 1 });
+        data = result.data;
+        total = ((result as any).meta ?? result.pagination).total;
+      }
+    } catch (err) {
+      return handlePatientSearchError(req, res, err);
     }
+
+    // No query & no cursor — return paginated list sorted deterministically by lastName, _id
+    const result = await paginate(PatientModel, filter, page, limit, { ...LAST_NAME_ASC });
+    const paginationMeta = ((result as any).meta ?? result.pagination ?? {}) as Record<string, any>;
+    const total = Number(paginationMeta.total ?? 0);
+    const totalPages = Math.ceil(total / limit);
+    const hasNext = page < totalPages;
+    const last = result.data[result.data.length - 1] as
+      | { _id?: unknown; lastName?: string }
+      | undefined;
+    const nextCursor =
+      hasNext && last?._id
+        ? encodePatientSearchCursor({
+            lastName: String(last.lastName ?? ''),
+            id: String(last._id),
+          })
+        : null;
 
     return res.json({
       status: 'success',
-      data: data.map(toPatientResponse),
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      data: result.data.map(toPatientResponse),
+      meta: { total, page, limit, totalPages, hasNext, hasMore: hasNext, nextCursor },
     });
   })
 );
@@ -599,6 +698,16 @@ router.get(
 router.get(
   '/:id/prescriptions',
   asyncHandler(async (req: Request, res: Response) => {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'ValidationError', message: 'Invalid patient ID' });
+    }
+    const patient = await PatientModel.findOne({
+      _id: req.params.id,
+      clinicId: req.user!.clinicId,
+      isActive: true,
+    });
+    if (!patient) return res.status(404).json({ error: 'NotFound', message: 'Patient not found' });
+
     const encounters = await EncounterModel.find({
       patientId: req.params.id,
       clinicId: req.user!.clinicId,
@@ -1532,8 +1641,6 @@ router.post(
   requireRoles('CLINIC_ADMIN', 'SUPER_ADMIN'),
   asyncHandler(DuplicateController.unmergePatients)
 );
-
-export const patientRoutes = router;
 
 // GET /api/v1/patients/:id/risk-history
 router.get(

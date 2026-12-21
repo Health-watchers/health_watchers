@@ -6,6 +6,9 @@ WORKDIR /app
 
 # Copy package files (layer cache friendly)
 COPY package*.json ./
+COPY packages/anonymize/package.json ./packages/anonymize/
+COPY packages/config/package.json ./packages/config/
+COPY packages/types/package.json ./packages/types/
 COPY apps/api/package*.json ./apps/api/
 COPY packages/anonymize/package*.json ./packages/anonymize/
 COPY packages/config/package*.json ./packages/config/
@@ -21,8 +24,8 @@ COPY packages ./packages
 COPY apps/api/src ./apps/api/src
 COPY apps/api/tsconfig*.json ./apps/api/
 
-# Build the application
-RUN npm run build --workspace=api
+# Build workspace dependencies and the API application
+RUN npx turbo run build --filter=api...
 
 # Prune node_modules to only production dependencies
 RUN npm prune --production
@@ -37,7 +40,7 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app
 RUN chown -R appuser:appgroup /app
 
-# Copy built application and production dependencies from builder
+# Copy built application, workspace packages (for node_modules/@health-watchers/* symlinks), and production dependencies
 COPY --from=builder --chown=appuser:appgroup /app/node_modules ./node_modules
 COPY --from=builder --chown=appuser:appgroup /app/packages ./packages
 COPY --from=builder --chown=appuser:appgroup /app/apps/api/dist ./apps/api/dist
