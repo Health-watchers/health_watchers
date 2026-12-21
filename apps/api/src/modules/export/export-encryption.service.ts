@@ -15,13 +15,14 @@
 
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'crypto';
 
+import { env } from '@api/config/env';
 const ALGO = 'aes-256-gcm';
 const IV_LEN = 12; // 96-bit IV recommended for GCM
 
 // ─── Key resolution ──────────────────────────────────────────────────────────
 
 function getEncryptionKey(): Buffer {
-  const hex = process.env.FIELD_ENCRYPTION_KEY ?? '';
+  const hex = env.FIELD_ENCRYPTION_KEY ?? '';
   if (hex.length !== 64) {
     throw new Error(
       'FIELD_ENCRYPTION_KEY must be a 64-char hex string (32 bytes). Set it in .env.'
@@ -31,7 +32,7 @@ function getEncryptionKey(): Buffer {
 }
 
 function getSigningKey(): Buffer {
-  const hex = process.env.EXPORT_SIGNING_KEY ?? process.env.FIELD_ENCRYPTION_KEY ?? '';
+  const hex = env.EXPORT_SIGNING_KEY ?? env.FIELD_ENCRYPTION_KEY ?? '';
   if (hex.length !== 64) {
     throw new Error(
       'EXPORT_SIGNING_KEY (or FIELD_ENCRYPTION_KEY) must be a 64-char hex string.'

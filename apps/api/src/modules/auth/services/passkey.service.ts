@@ -23,21 +23,22 @@ import type {
 import { PasskeyModel, Passkey, PasskeyTransport } from '../models/passkey.model';
 import { WebAuthnChallengeModel, WebAuthnCeremony } from '../models/webauthn-challenge.model';
 
+import { env } from '@api/config/env';
 const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 export const MAX_PASSKEYS_PER_USER = 10;
 
 function rpId(): string {
-  return process.env.WEBAUTHN_RP_ID || process.env.RP_ID || 'localhost';
+  return env.WEBAUTHN_RP_ID || env.RP_ID || 'localhost';
 }
 
 function rpName(): string {
-  return process.env.WEBAUTHN_RP_NAME || 'Health Watchers';
+  return env.WEBAUTHN_RP_NAME || 'Health Watchers';
 }
 
 /** Accepted origins — comma-separated so web + staging hosts can share one API. */
 function expectedOrigins(): string[] {
-  return (process.env.WEBAUTHN_ORIGIN || 'http://localhost:3000')
+  return (env.WEBAUTHN_ORIGIN || 'http://localhost:3000')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);

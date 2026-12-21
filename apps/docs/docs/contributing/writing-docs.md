@@ -24,6 +24,12 @@ npm run build    # production build; fails on broken links or anchors
 
 After adding a page, register it in `apps/docs/sidebars.ts`.
 
+## CI build, link checks, and module ownership
+
+- Pull requests touching `apps/docs/**` or `apps/api/src/modules/**` trigger [`.github/workflows/docs.yml`](https://github.com/Health-watchers/health_watchers/blob/main/.github/workflows/docs.yml), which runs `npm ci`, `npm run typecheck`, and `npm run build` in `apps/docs`.
+- `apps/docs/docusaurus.config.ts` sets `onBrokenLinks: 'throw'`, `onBrokenAnchors: 'throw'`, and `onBrokenMarkdownLinks: 'throw'`, so any broken link or missing sidebar entry fails the PR check.
+- Module ownership and automatic review routing are configured in [`.github/CODEOWNERS`](https://github.com/Health-watchers/health_watchers/blob/main/.github/CODEOWNERS) (covering `apps/api/src/modules/auth/`, `apps/api/src/modules/payments/`, `apps/stellar-service/`, `contracts/`, `.github/workflows/`, `helm/`, and `apps/docs/`), with code-owner review required by branch protection on `main`.
+
 ## Module pages
 
 When you mount a new router in `apps/api/src/routes/v1/index.ts` or `apps/api/src/app.ts`, add a module page in the matching section. Each page uses the same layout:

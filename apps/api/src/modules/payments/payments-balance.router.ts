@@ -4,6 +4,7 @@ import { asyncHandler } from '@api/middlewares/async.handler';
 import { stellarClient } from './services/stellar-client';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 const router = Router();
 
 /**
@@ -51,7 +52,7 @@ router.get(
 
     try {
       const data = await stellarClient.getBalance(clinic.stellarPublicKey);
-      const domain = process.env.FEDERATION_DOMAIN || 'healthwatchers.com';
+      const domain = env.FEDERATION_DOMAIN || 'healthwatchers.com';
       return res.json({
         status: 'success',
         data: {

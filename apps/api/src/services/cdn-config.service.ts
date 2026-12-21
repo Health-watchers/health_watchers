@@ -9,6 +9,7 @@
 
 import logger from '../utils/logger';
 
+import { env } from '@api/config/env';
 export type CdnProvider = 'cloudflare' | 'cloudfront' | 'fastly' | 'custom' | 'none';
 
 export interface CdnConfig {
@@ -49,12 +50,12 @@ export class CdnConfigService {
 
   private constructor() {
     this.config = {
-      provider: (process.env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'none',
-      cdnUrl: process.env.NEXT_PUBLIC_CDN_URL || null,
-      cacheMaxAge: parseInt(process.env.CDN_CACHE_MAX_AGE || '31536000', 10),
-      staleWhileRevalidate: parseInt(process.env.CDN_STALE_WHILE_REVALIDATE || '86400', 10),
-      monitoringEnabled: process.env.ENABLE_CDN_MONITORING === 'true',
-      appVersion: process.env.NEXT_PUBLIC_APP_VERSION || '1.0.0',
+      provider: (env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'none',
+      cdnUrl: env.NEXT_PUBLIC_CDN_URL || null,
+      cacheMaxAge: parseInt(env.CDN_CACHE_MAX_AGE || '31536000', 10),
+      staleWhileRevalidate: parseInt(env.CDN_STALE_WHILE_REVALIDATE || '86400', 10),
+      monitoringEnabled: env.ENABLE_CDN_MONITORING === 'true',
+      appVersion: env.NEXT_PUBLIC_APP_VERSION || '1.0.0',
     };
 
     this.metrics = {
@@ -167,7 +168,7 @@ export class CdnConfigService {
   buildOriginConfig(): Record<string, unknown> {
     return {
       provider: this.config.provider,
-      originUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
+      originUrl: env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
       cdnUrl: this.config.cdnUrl,
       caching: {
         defaultMaxAge: this.config.cacheMaxAge,

@@ -4,6 +4,7 @@
  */
 import client from 'prom-client';
 import { Request, Response, NextFunction } from 'express';
+import { stellarConfig } from './config.js';
 
 export const register = new client.Registry();
 
@@ -102,6 +103,23 @@ export const stellarBatchFailureRate = new client.Gauge({
   registers: [register],
 });
 
+// ---------------------------------------------------------------------------
+// DEX trade reconciliation metrics
+// ---------------------------------------------------------------------------
+
+export const stellarDexTradeReconciliationTotal = new client.Counter({
+  name: 'stellar_dex_trade_reconciliation_total',
+  help: 'Total number of DEX trade reconciliation outcomes, labelled by outcome',
+  labelNames: ['outcome'] as const,
+  registers: [register],
+});
+
+export const stellarDexTradesPending = new client.Gauge({
+  name: 'stellar_dex_trades_pending',
+  help: 'Current number of DEX trades left in a pending state after reconciliation',
+  registers: [register],
+});
+
 function normalisePath(path: string): string {
   return path
     .replace(/\/[A-Z0-9]{56}/gi, '/:publicKey') // Stellar public keys
@@ -125,10 +143,10 @@ export function metricsMiddleware(req: Request, res: Response, next: NextFunctio
 }
 
 export async function metricsHandler(_req: Request, res: Response): Promise<void> {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = stellarConfig.nodeEnv === 'production';
   if (isProd) {
-    const user = process.env.METRICS_USERNAME;
-    const pass = process.env.METRICS_PASSWORD;
+    const user = stellarConfig.metricsUsername;
+    const pass = stellarConfig.metricsPassword;
     if (user && pass) {
       const authHeader = _req.headers.authorization ?? '';
       if (!authHeader.startsWith('Basic ')) {

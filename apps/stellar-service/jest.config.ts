@@ -1,21 +1,42 @@
 import type { Config } from 'jest';
 
+const sharedTransform: Config['transform'] = {
+  '^.+\\.tsx?$': [
+    'ts-jest',
+    {
+      useESM: true,
+    },
+  ],
+};
+
+const sharedModuleNameMapper: Config['moduleNameMapper'] = {
+  '^(\\.{1,2}/.*)\\.js$': '$1',
+};
+
 const config: Config = {
-  preset: 'ts-jest/presets/default-esm',
-  testEnvironment: 'node',
-  extensionsToTreatAsEsm: ['.ts'],
-  moduleNameMapper: {
-    '^(\\.{1,2}/.*)\\.js$': '$1',
-  },
-  transform: {
-    '^.+\\.tsx?$': [
-      'ts-jest',
-      {
-        useESM: true,
-      },
-    ],
-  },
-  testMatch: ['**/__tests__/**/*.test.ts'],
+  projects: [
+    {
+      displayName: 'unit',
+      preset: 'ts-jest/presets/default-esm',
+      testEnvironment: 'node',
+      extensionsToTreatAsEsm: ['.ts'],
+      moduleNameMapper: sharedModuleNameMapper,
+      transform: sharedTransform,
+      testMatch: ['**/__tests__/**/*.test.ts'],
+      testPathIgnorePatterns: ['/node_modules/', '/__tests__/testnet/'],
+      testTimeout: 5000,
+    },
+    {
+      displayName: 'testnet',
+      preset: 'ts-jest/presets/default-esm',
+      testEnvironment: 'node',
+      extensionsToTreatAsEsm: ['.ts'],
+      moduleNameMapper: sharedModuleNameMapper,
+      transform: sharedTransform,
+      testMatch: ['**/__tests__/testnet/**/*.testnet.test.ts'],
+      testTimeout: 60000,
+    },
+  ],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.d.ts',
@@ -60,7 +81,6 @@ const config: Config = {
       statements: 90,
     },
   },
-  testTimeout: 5000,
 };
 
 export default config;

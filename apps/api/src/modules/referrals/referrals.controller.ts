@@ -20,6 +20,7 @@ import {
 } from './referrals.validation';
 import { z } from 'zod';
 
+import { env } from '@api/config/env';
 const declineBodySchema = z.object({ declinedReason: z.string().max(2000).optional() });
 
 const EXTERNAL_STATUSES = [
@@ -47,7 +48,7 @@ router.post(
   asyncHandler(async (req: Request, res: Response) => {
     const { providerId } = req.params;
     const signature = req.header('x-referral-signature');
-    const secret = process.env.EXTERNAL_REFERRAL_WEBHOOK_SECRET;
+    const secret = env.EXTERNAL_REFERRAL_WEBHOOK_SECRET;
 
     if (!secret) {
       return res

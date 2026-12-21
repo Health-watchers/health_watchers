@@ -2,6 +2,7 @@ import type { ClearinghouseProvider } from '../claim.model';
 import type { ClearinghouseAdapter } from './clearinghouse.types';
 import { StubClearinghouse } from './stub-clearinghouse';
 
+import { env } from '@api/config/env';
 export * from './clearinghouse.types';
 export { StubClearinghouse } from './stub-clearinghouse';
 
@@ -28,7 +29,7 @@ export class ChangeHealthcareClearinghouse extends StubClearinghouse {
 
 const adapters = new Map<ClearinghouseProvider, ClearinghouseAdapter>();
 
-export function resolveProvider(value = process.env.CLEARINGHOUSE_PROVIDER): ClearinghouseProvider {
+export function resolveProvider(value = env.CLEARINGHOUSE_PROVIDER): ClearinghouseProvider {
   const v = (value ?? '').toLowerCase().replace(/[-\s]/g, '_');
   if (v === 'availity') return 'availity';
   if (v === 'change_healthcare' || v === 'changehealthcare' || v === 'chc') return 'change_healthcare';
@@ -39,7 +40,7 @@ export function resolveProvider(value = process.env.CLEARINGHOUSE_PROVIDER): Cle
 export function getClearinghouse(provider: ClearinghouseProvider = resolveProvider()): ClearinghouseAdapter {
   let adapter = adapters.get(provider);
   if (!adapter) {
-    const settle = Number(process.env.CLEARINGHOUSE_SETTLE_MS ?? 0) || 0;
+    const settle = Number(env.CLEARINGHOUSE_SETTLE_MS ?? 0) || 0;
     adapter =
       provider === 'availity'
         ? new AvailityClearinghouse(settle)

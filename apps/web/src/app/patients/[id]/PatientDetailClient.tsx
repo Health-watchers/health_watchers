@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatDate } from '@health-watchers/types';
+import { webConfig } from '@/lib/config';
 import {
   Badge,
   Button,
@@ -101,7 +102,7 @@ function calcAge(dob: string): number {
   return Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25));
 }
 
-const NETWORK = process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? 'testnet';
+const NETWORK = webConfig.stellar.network;
 const EDIT_ROLES = new Set(['DOCTOR', 'CLINIC_ADMIN', 'SUPER_ADMIN']);
 const DELETE_ROLES = new Set(['CLINIC_ADMIN', 'SUPER_ADMIN']);
 

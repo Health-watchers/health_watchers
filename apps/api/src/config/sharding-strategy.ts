@@ -1,3 +1,4 @@
+import { env } from './env';
 export interface ShardingConfig {
   shardKeyPath: string;
   shardKeyType: 'hashed' | 'range' | 'directory';
@@ -91,7 +92,7 @@ export const SHARDING_STRATEGIES: Record<string, ShardingConfig> = {
 export const SHARD_SERVERS: ShardInfo[] = [
   {
     shardName: 'shard-1',
-    connectionString: process.env.MONGO_SHARD_1_URI || 'mongodb://shard-1:27017',
+    connectionString: env.MONGO_SHARD_1_URI || 'mongodb://shard-1:27017',
     status: 'active',
     primaryNode: 'shard-1-primary',
     secondaryNodes: ['shard-1-secondary-1', 'shard-1-secondary-2'],
@@ -101,7 +102,7 @@ export const SHARD_SERVERS: ShardInfo[] = [
   },
   {
     shardName: 'shard-2',
-    connectionString: process.env.MONGO_SHARD_2_URI || 'mongodb://shard-2:27017',
+    connectionString: env.MONGO_SHARD_2_URI || 'mongodb://shard-2:27017',
     status: 'active',
     primaryNode: 'shard-2-primary',
     secondaryNodes: ['shard-2-secondary-1', 'shard-2-secondary-2'],
@@ -111,7 +112,7 @@ export const SHARD_SERVERS: ShardInfo[] = [
   },
   {
     shardName: 'shard-3',
-    connectionString: process.env.MONGO_SHARD_3_URI || 'mongodb://shard-3:27017',
+    connectionString: env.MONGO_SHARD_3_URI || 'mongodb://shard-3:27017',
     status: 'active',
     primaryNode: 'shard-3-primary',
     secondaryNodes: ['shard-3-secondary-1', 'shard-3-secondary-2'],
@@ -121,7 +122,7 @@ export const SHARD_SERVERS: ShardInfo[] = [
   },
   {
     shardName: 'shard-4',
-    connectionString: process.env.MONGO_SHARD_4_URI || 'mongodb://shard-4:27017',
+    connectionString: env.MONGO_SHARD_4_URI || 'mongodb://shard-4:27017',
     status: 'active',
     primaryNode: 'shard-4-primary',
     secondaryNodes: ['shard-4-secondary-1', 'shard-4-secondary-2'],

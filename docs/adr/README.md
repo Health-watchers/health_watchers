@@ -49,6 +49,7 @@ An ADR documents a significant architectural decision — what was decided, why,
 | [ADR-019](ADR-019-ai-risk-stratification.md) | AI-Powered Risk Stratification | Accepted | 2024-06-25 |
 | [ADR-020](ADR-020-rate-limiting-throttling.md) | Rate Limiting and Throttling | Accepted | 2024-07-01 |
 | [ADR-021](ADR-021-transactional-outbox.md) | Transactional Outbox for Domain Events | Accepted | 2026-09-29 |
+| [ADR-022](ADR-022-api-key-rotation-grace-period.md) | API Key Rotation Grace Period (Dual-Key Overlap) | Accepted | 2026-12-18 |
 
 ---
 
@@ -65,6 +66,7 @@ An ADR documents a significant architectural decision — what was decided, why,
 - [ADR-015](ADR-015-hipaa-compliance.md) — HIPAA technical safeguards, retention, breach notification
 - [ADR-017](ADR-017-mfa-enforcement.md) — TOTP MFA, grace period enforcement
 - [ADR-020](ADR-020-rate-limiting-throttling.md) — Rate limiting tiers, Redis-backed counters
+- [ADR-022](ADR-022-api-key-rotation-grace-period.md) — Dual-key overlap rotation grace period, audit logging, FIND-007
 
 ### API Design
 - [ADR-009](ADR-009-deprecation-policies.md) — Sunset headers, 90-day lifecycle

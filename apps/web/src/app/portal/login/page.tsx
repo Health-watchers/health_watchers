@@ -28,8 +28,9 @@ export default function PortalLoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/portal/auth/login', {
+      const res = await fetch('/api/portal/auth/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, dateOfBirth }),
       });
@@ -42,15 +43,13 @@ export default function PortalLoginPage() {
 
       // Check if MFA is required
       if (json.data.mfaRequired) {
-        localStorage.setItem('portalMfaTempToken', json.data.tempToken);
-        localStorage.setItem('portalReturnTo', getSafeReturnTo(returnTo));
+        sessionStorage.setItem('portalMfaTempToken', json.data.tempToken);
+        sessionStorage.setItem('portalReturnTo', getSafeReturnTo(returnTo));
         router.push(`/portal/mfa?method=${json.data.mfaMethod}`);
         return;
       }
 
-      // No MFA, set tokens and redirect
-      localStorage.setItem('portalAccessToken', json.data.accessToken);
-      localStorage.setItem('portalRefreshToken', json.data.refreshToken);
+      // Auth cookies are set httpOnly by the Next.js BFF route (/api/portal/auth/login)
       router.push(getSafeReturnTo(returnTo));
     } catch {
       setError('Something went wrong. Please try again.');

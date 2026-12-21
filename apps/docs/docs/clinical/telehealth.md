@@ -42,6 +42,18 @@ Video visit sessions with start/join/end, captions, bandwidth adaptation, consen
 | `GET` | `/api/v1/telehealth/sessions/:id/archive` | `SUPER_ADMIN`, `CLINIC_ADMIN`, `ADMIN`, `DOCTOR`, `NURSE` |
 | `GET` | `/api/v1/telehealth/archive` | `SUPER_ADMIN`, `CLINIC_ADMIN`, `ADMIN`, `DOCTOR`, `NURSE` |
 
+## Meeting links and participant access
+
+Meeting URLs are only issued to participants who are currently active on the session. Before a meeting link is generated or returned, the API verifies that the requesting user is an active participant of the session and belongs to the same clinic (tenant) as the session.
+
+- **Expired participants** — participants whose invitation or access window has expired are denied meeting-link generation and reuse. Requests return `403` and no URL is returned.
+- **Removed participants** — participants who have been removed from the session are denied meeting-link generation and reuse, even if a previously issued URL has not yet reached its expiry time.
+- **Revocation and rotation** — when a participant expires or is removed, any meeting link previously issued to that participant is revoked. Re-adding a participant or extending access issues a freshly rotated link; old links are not revalidated.
+- **Tenant isolation** — meeting links are scoped to the session's clinic. A participant from another clinic, or a caller who is not a participant of the session, is denied regardless of role, and the denial does not reveal whether the session exists.
+- **Malformed input** — invalid session or participant identifiers are rejected with `400` before any link lookup or generation occurs.
+
+Meeting URLs are treated as sensitive credentials: they are never written to logs, audit payloads, or error responses.
+
 ## Roles
 
 Roles referenced by this module: `ADMIN`, `CLINIC_ADMIN`, `DOCTOR`, `NURSE`, `SUPER_ADMIN`.

@@ -25,16 +25,17 @@ import {
 } from './sms-providers';
 import { enqueueSms } from './sms-queue';
 
+import { env } from '@api/config/env';
 // ── Provider factory (validates env at startup) ───────────────────────────────
 
 function createSmsProvider(): SmsProvider {
-  const provider = (process.env.SMS_PROVIDER ?? 'console').toLowerCase();
+  const provider = (env.SMS_PROVIDER ?? 'console').toLowerCase();
 
   switch (provider) {
     case 'twilio': {
-      const accountSid = process.env.TWILIO_ACCOUNT_SID;
-      const authToken = process.env.TWILIO_AUTH_TOKEN;
-      const fromNumber = process.env.TWILIO_PHONE_NUMBER;
+      const accountSid = env.TWILIO_ACCOUNT_SID;
+      const authToken = env.TWILIO_AUTH_TOKEN;
+      const fromNumber = env.TWILIO_PHONE_NUMBER;
       if (!accountSid || !authToken || !fromNumber) {
         throw new Error(
           '[SMS] SMS_PROVIDER=twilio requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER to be set'
@@ -45,7 +46,7 @@ function createSmsProvider(): SmsProvider {
     }
 
     case 'sns': {
-      const region = process.env.AWS_REGION ?? 'us-east-1';
+      const region = env.AWS_REGION ?? 'us-east-1';
       logger.info({ region }, '[SMS] Using AWS SNS provider');
       return new SnsSmsProvider(region);
     }
@@ -148,7 +149,7 @@ export const smsOtpService = {
     code: string,
     opts?: { patientId?: string; clinicId?: string; sentById?: string }
   ): Promise<void> {
-    if (process.env.NODE_ENV === 'test') return;
+    if (env.NODE_ENV === 'test') return;
 
     const message = `Your Health Watchers verification code is: ${code}. Valid for 10 minutes.`;
 

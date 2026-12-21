@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import { getJobProgress, BatchProgress } from '@api/services/batch-queue';
+import { logger } from '@api/utils/logger';
 
 interface ProgressEvent {
   jobId: string;
@@ -29,6 +30,7 @@ function buildTenantJobKey(clinicId: string | null | undefined, jobId: string): 
 class ProgressTracker {
   private clients: Map<string, Set<Response>> = new Map();
   private intervals: Map<string, NodeJS.Timeout> = new Map();
+  private cleanupTimers: Map<string, NodeJS.Timeout> = new Map();
 
   subscribe(clinicId: string, jobId: string, res: Response): void {
     const key = buildTenantJobKey(clinicId, jobId);
@@ -63,9 +65,13 @@ class ProgressTracker {
       this.intervals.set(key, interval);
     }
 
-    res.on('close', () => {
-      this.unsubscribe(clinicId, jobId, res);
-    });
+    const handleDisconnect = (): void => {
+      this.unsubscribe(jobId, res);
+    };
+
+    res.on('close', handleDisconnect);
+    res.on('aborted', handleDisconnect);
+    res.on('error', handleDisconnect);
   }
 
   unsubscribe(clinicId: string, jobId: string, res: Response): void {
@@ -82,13 +88,23 @@ class ProgressTracker {
           clearInterval(interval);
           this.intervals.delete(key);
         }
+        const cleanupTimer = this.cleanupTimers.get(jobId);
+        if (cleanupTimer) {
+          clearTimeout(cleanupTimer);
+          this.cleanupTimers.delete(jobId);
+        }
       }
     }
   }
 
-  broadcastProgress(clinicId: string, jobId: string): void {
-    const key = buildTenantJobKey(clinicId, jobId);
-    if (!key) return;
+  cancelJob(jobId: string): void {
+    this.cleanup(jobId);
+    logger.info('Report job cancelled; progress tracking cleaned up');
+  }
+
+  broadcastProgress(jobId: string): void {
+    const progress = getJobProgress(jobId);
+    if (!progress) return;
 
     const clients = this.clients.get(key);
     if (!clients || clients.size === 0) return;
@@ -124,9 +140,13 @@ class ProgressTracker {
     }
 
     if (progress.status === 'completed' || progress.status === 'failed') {
-      setTimeout(() => {
-        this.cleanup(clinicId, jobId);
-      }, 5000);
+      if (!this.cleanupTimers.has(jobId)) {
+        const timer = setTimeout(() => {
+          this.cleanupTimers.delete(jobId);
+          this.cleanup(jobId);
+        }, 5000);
+        this.cleanupTimers.set(jobId, timer);
+      }
     }
   }
 
@@ -137,7 +157,11 @@ class ProgressTracker {
     const clients = this.clients.get(key);
     if (clients) {
       for (const client of clients) {
-        client.end();
+        try {
+          client.end();
+        } catch (error) {
+          // Ignore errors while closing already-terminated clients
+        }
       }
     }
     this.clients.delete(key);
@@ -147,6 +171,12 @@ class ProgressTracker {
       clearInterval(interval);
       this.intervals.delete(key);
     }
+
+    const cleanupTimer = this.cleanupTimers.get(jobId);
+    if (cleanupTimer) {
+      clearTimeout(cleanupTimer);
+      this.cleanupTimers.delete(jobId);
+    }
   }
 }
 
@@ -154,4 +184,8 @@ export const progressTracker = new ProgressTracker();
 
 export function streamProgress(clinicId: string, jobId: string, res: Response): void {
   progressTracker.subscribe(clinicId, jobId, res);
+}
+
+export function cancelProgressTracking(jobId: string): void {
+  progressTracker.cancelJob(jobId);
 }

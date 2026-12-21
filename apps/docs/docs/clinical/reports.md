@@ -57,6 +57,18 @@ Every reports route requires `CLINIC_ADMIN` or `SUPER_ADMIN`, enforced at the ro
 
 :::
 
+## Cancellation and cleanup
+
+Long-running report jobs (exports, ad-hoc queries, and template runs) are tied to the lifetime of the HTTP request that started them.
+
+- **Aborted requests cancel in-flight work.** If the client disconnects or aborts the request, the server stops the running report job instead of letting it finish in the background.
+- **Worker capacity is released.** Cancelled jobs free their worker slot promptly so other report requests are not blocked by abandoned work.
+- **Temporary exports are removed.** Any partially written export file created for the cancelled request is deleted, so no temporary report artifacts are left behind.
+- **Tenant isolation is preserved.** Cancellation only affects the job started by the aborted request and never touches jobs belonging to other clinics or users.
+- **No sensitive data in logs.** Cancellation is logged with job status and timing only; patient data, credentials, and internal identifiers are never written to logs.
+
+If a report request is cancelled, the client receives no response body and should retry the request when ready.
+
 ## Related
 
 - [Running reports (user guide)](/user-guide/running-reports)

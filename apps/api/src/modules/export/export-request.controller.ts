@@ -14,6 +14,7 @@ import {
   streamPdf,
 } from './export-request.service';
 
+import { env } from '@api/config/env';
 const router = Router();
 const requirePatient = requireRoles('PATIENT');
 
@@ -21,7 +22,7 @@ const SLA_DAYS = 30;
 const DOWNLOAD_WINDOW_DAYS = 7;
 const VALID_FORMATS: ExportFormat[] = ['json', 'pdf', 'csv', 'fhir'];
 
-const APP_BASE_URL = () => process.env.APP_BASE_URL || 'http://localhost:3000';
+const APP_BASE_URL = () => env.APP_BASE_URL || 'http://localhost:3000';
 const hashToken = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
 /** Adds SLA tracking fields to a serialized request. */

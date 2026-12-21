@@ -1,3 +1,4 @@
+import { env } from '@api/config/env';
 export interface TradeRequest {
   sellAsset: string;
   buyAsset: string;
@@ -54,7 +55,7 @@ export interface TradeRecord {
  * default; set `DEX_TRADING_ENABLED=true` to expose the trade endpoints.
  */
 export function isDexTradingEnabled(): boolean {
-  return process.env.DEX_TRADING_ENABLED === 'true';
+  return env.DEX_TRADING_ENABLED === 'true';
 }
 
 export interface TradeRecordDocument extends TradeRecord {

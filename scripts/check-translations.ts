@@ -1,4 +1,4 @@
-#!/usr/bin/env ts-node
+#!/usr/bin/env tsx
 /**
  * Verifies that every locale in apps/web/messages has exactly the same keys as en.json,
  * the source of truth. Fails on missing, extra, or empty keys.
@@ -6,7 +6,7 @@
  * Keys listed in messages/pending-translations.json still carry an English fallback;
  * they are reported but do not fail the check.
  *
- * To fix drift, run: npx ts-node scripts/sync-translations.ts
+ * To fix drift, run: npx tsx scripts/sync-translations.ts
  */
 import fs from 'fs';
 import path from 'path';
