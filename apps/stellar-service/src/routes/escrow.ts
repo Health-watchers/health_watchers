@@ -18,6 +18,52 @@ import { parseHorizonError } from '../error-handler.js';
 
 const router = Router();
 
+// Errors that indicate the submission outcome is ambiguous: the transaction may
+// have been accepted by the network even though the client never saw a success
+// response. Retrying these blindly can submit the same mutating operation twice,
+// so they are surfaced with stable, reconciliation-aware semantics instead.
+const AMBIGUOUS_SUBMISSION_CODES = new Set([
+  'timeout',
+  'tx_timeout',
+  'tx_too_late',
+  'tx_bad_seq',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ESOCKETTIMEDOUT',
+]);
+
+function isAmbiguousSubmissionError(error: any): boolean {
+  if (!error) return false;
+  const code = typeof error.code === 'string' ? error.code : '';
+  const name = typeof error.name === 'string' ? error.name : '';
+  const message = typeof error.message === 'string' ? error.message : '';
+  if (AMBIGUOUS_SUBMISSION_CODES.has(code) || AMBIGUOUS_SUBMISSION_CODES.has(name)) {
+    return true;
+  }
+  if (error.response && error.response.status === 504) {
+    return true;
+  }
+  return /timed?\s*out|timeout/i.test(message);
+}
+
+// Build a stable, non-retryable response for ambiguous submission outcomes.
+// The client should reconcile state (e.g. GET /escrow/:balanceId) rather than
+// resubmitting the mutating request.
+function buildAmbiguousSubmissionResponse(error: any) {
+  const horizonError = parseHorizonError(error);
+  return {
+    statusCode: 504,
+    body: {
+      ...horizonError,
+      code: 'SUBMISSION_OUTCOME_UNKNOWN',
+      retryable: false,
+      reconciliationRequired: true,
+      message:
+        'Transaction submission timed out; outcome is unknown. Do not retry blindly — reconcile state before resubmitting.',
+    },
+  };
+}
+
 // Helper to require secret key for protected routes
 function requireSecret(req: any, res: any, next: any) {
   const authHeader = req.headers.authorization;
@@ -77,6 +123,10 @@ router.post('/create', requireSecret, async (req, res) => {
     return res.json({ success: true, message: 'Escrow created' });
   } catch (error: any) {
     recordFailure();
+    if (isAmbiguousSubmissionError(error)) {
+      const ambiguous = buildAmbiguousSubmissionResponse(error);
+      return res.status(ambiguous.statusCode).json(ambiguous.body);
+    }
     const horizonError = parseHorizonError(error);
     return res.status(horizonError.statusCode).json(horizonError);
   }
@@ -118,6 +168,10 @@ router.post('/:balanceId/claim', requireSecret, async (req, res) => {
     return res.json({ success: true, message: 'Claimable balance claimed' });
   } catch (error: any) {
     recordFailure();
+    if (isAmbiguousSubmissionError(error)) {
+      const ambiguous = buildAmbiguousSubmissionResponse(error);
+      return res.status(ambiguous.statusCode).json(ambiguous.body);
+    }
     const horizonError = parseHorizonError(error);
     return res.status(horizonError.statusCode).json(horizonError);
   }
@@ -154,6 +208,10 @@ router.post('/:balanceId/refund', requireSecret, async (req, res) => {
     return res.json({ success: true, message: 'Escrow refunded' });
   } catch (error: any) {
     recordFailure();
+    if (isAmbiguousSubmissionError(error)) {
+      const ambiguous = buildAmbiguousSubmissionResponse(error);
+      return res.status(ambiguous.statusCode).json(ambiguous.body);
+    }
     const horizonError = parseHorizonError(error);
     return res.status(horizonError.statusCode).json(horizonError);
   }
