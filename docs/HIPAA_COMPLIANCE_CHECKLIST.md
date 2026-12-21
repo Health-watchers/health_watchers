@@ -1,384 +1,77 @@
-# HIPAA Compliance Checklist for Contributors
+# HIPAA Compliance Checklist & Implementation Audit
 
-This checklist helps contributors verify HIPAA compliance for changes affecting Protected Health Information (PHI).
+> **Compliance Posture:** Health Watchers is **designed to support HIPAA compliance**, not yet certified as HIPAA-compliant out of the box. Several technical and operational gaps remain open (tracked below) and must be closed before processing production ePHI under a Business Associate Agreement (BAA).
 
-**Last updated**: 2026-10-17  
-**Compliance Reference**: SECURITY.md, SECURITY_POLICY.md
-
----
-
-## Pre-Merge Checklist
-
-**Before creating or merging a PR that touches PHI:**
-
-- [ ] I have reviewed the PHI fields affected by this change (see below)
-- [ ] All new PHI fields are encrypted at rest using `FIELD_ENCRYPTION_KEY`
-- [ ] All PHI access is logged via `createAuditLog()`
-- [ ] I have verified data flows do not expose PHI in logs or error messages
-- [ ] Encryption keys are rotated annually (as documented in ENV_REFERENCE.md)
-- [ ] I understand the audit logging requirements for my changes
+- **Owner:** Security & Compliance Lead (`@Health-watchers/security`)
+- **Review Cadence:** Quarterly (first week of Q1, Q2, Q3, Q4) and on every release that modifies PHI models, authentication, AI/LLM integrations, or backup pipelines
+- **Last Audited:** 2026-12-18
+- **Next Scheduled Review:** 2027-03-18
+- **Related Policies:** [`SECURITY.md`](../SECURITY.md), [`docs/SECURITY_POLICY.md`](./SECURITY_POLICY.md), [`docs/PHI_HANDLING_GUIDE.md`](./PHI_HANDLING_GUIDE.md), [`docs/DATA_ENCRYPTION_AT_REST.md`](./DATA_ENCRYPTION_AT_REST.md), [`docs/BAA_TEMPLATE.md`](./BAA_TEMPLATE.md)
 
 ---
 
-## PHI Field Reference
+## 1. Control Implementation Matrix
 
-### Patient Model
+Every HIPAA Security Rule safeguard below is audited against the current codebase and linked to either verified code/test evidence or an open remediation gap.
 
-**Encrypted Fields** (must use `FIELD_ENCRYPTION_KEY`):
-- `ssn` — Social Security Number
-- `mrn` — Medical Record Number
-- `dateOfBirth` — Date of birth (can be used for age discrimination)
-- `sex` — Biological sex
-- `allergies[].substance` — Allergy details
-- `medications[].name`, `dosage`, `frequency` — Medication info
-- `diagnoses[]` — Clinical diagnoses
-- `surgicalHistory[]` — Past surgeries
-
-**Non-Encrypted but PHI** (still require audit logging):
-- `firstName`, `lastName` — Patient name
-- `contactNumber` — Phone number
-- `address` — Patient address
-- `emergencyContacts[]` — Emergency contact info
-
-### Encounter Model
-
-**Encrypted Fields**:
-- `reason` — Chief complaint
-- `diagnosis` — Clinical diagnosis
-- `assessment` — Provider assessment
-- `plan` — Treatment plan
-- `notes` — Clinical notes
-- `vitals.*` — All vital signs
-- `prescriptions[].medication` — Medication names/dosages
-
-**Non-Encrypted but PHI**:
-- `patientId` — Reference to patient
-- `clinicId` — Clinic identifier
-- `providerId` — Provider identifier
-- `createdAt`, `updatedAt` — Timestamps
-
-### Lab Results Model
-
-**Encrypted Fields**:
-- `testName` — Name of lab test
-- `result` — Lab result value
-- `normalRange` — Reference range
-- `status` — Critical/abnormal indicator
-- `notes` — Lab notes
-
-**Non-Encrypted but PHI**:
-- `patientId`, `encounterId` — References
-- `testedAt` — Date of test
+| HIPAA Citation | Control | Status | Evidence / Tracking Gap |
+|----------------|---------|--------|-------------------------|
+| § 164.312(a)(2)(iv) | Patient PHI field-level encryption (AES-256-GCM) | **Partial** | Implemented for `Patient` (`contactNumber`, `address`, `dateOfBirth`, `nationalId`, `insurance.policyNumber`, `insurance.groupNumber`, `insurance.insuranceNumber`) in [`apps/api/src/modules/patients/models/patient.model.ts`](../apps/api/src/modules/patients/models/patient.model.ts) via [`apps/api/src/lib/encrypt.ts`](../apps/api/src/lib/encrypt.ts) (tested in [`apps/api/src/lib/encrypt.test.ts`](../apps/api/src/lib/encrypt.test.ts)). **Gap:** `FIELD_ENCRYPTION_KEY` is optional at runtime in [`apps/api/src/config/env.schema.ts`](../apps/api/src/config/env.schema.ts); `Encounter` and `LabResult` clinical fields are not yet field-encrypted (tracked under #1859). |
+| § 164.312(a)(2)(iv) | Uploaded document envelope encryption at rest | **Partial** | Optional `DOCUMENT_ENCRYPTION_KEY` in [`apps/api/src/config/env.schema.ts`](../apps/api/src/config/env.schema.ts). **Gap:** Not enforced as mandatory in production; falls back to storage-layer encryption when unset (tracked under #1859). |
+| § 164.312(a)(2)(iv) | Client-side / offline PHI encryption (Mobile & PWA) | **Gap / Open** | **Gap:** Mobile (`apps/mobile/`) and Web PWA (`apps/web/`) offline storage caches data on-device without application-level PHI encryption (tracked under #1859). |
+| § 164.312(a)(1) | Unique user identification & JWT authentication | **Implemented** | Short-lived access tokens + refresh tokens validated in [`apps/api/src/config/env.schema.ts`](../apps/api/src/config/env.schema.ts) (`JWT_ACCESS_TOKEN_SECRET`, `JWT_REFRESH_TOKEN_SECRET` min 32 chars) and [`apps/api/src/modules/auth/`](../apps/api/src/modules/auth/). |
+| § 164.312(a)(1) | Multi-tenant / clinic isolation & RBAC | **Partial** | Role-based filtering and clinic scoping implemented across controllers; **Gap:** cross-tenant access bugs remain open in patient and document routes and must be remediated before production multi-tenant deployment (tracked under #1859). |
+| § 164.312(b) | Audit controls (PHI read/mutation logging) | **Implemented** | Request & mutation audit middleware in [`apps/api/src/middlewares/request-audit.middleware.ts`](../apps/api/src/middlewares/request-audit.middleware.ts) and [`apps/api/src/middlewares/mutation-audit.middleware.ts`](../apps/api/src/middlewares/mutation-audit.middleware.ts); audit schema in [`apps/api/src/modules/audit/audit.model.ts`](../apps/api/src/modules/audit/audit.model.ts); tamper-evident hash chain in [`apps/api/src/modules/audit/audit-chain.service.ts`](../apps/api/src/modules/audit/audit-chain.service.ts) (tested in [`apps/api/src/modules/audit/audit-chain.test.ts`](../apps/api/src/modules/audit/audit-chain.test.ts)). |
+| § 164.312(b) | Audit log encryption at rest | **Partial** | Service implemented in [`apps/api/src/modules/audit/audit-encryption.service.ts`](../apps/api/src/modules/audit/audit-encryption.service.ts). **Gap:** `AUDIT_ENCRYPTION_KEY` is optional in [`apps/api/src/config/env.schema.ts`](../apps/api/src/config/env.schema.ts) and not enforced at startup in production (tracked under #1859). |
+| § 164.312(c)(1) | Encrypted backups & disaster recovery verification | **Gap / Open** | Backup scripts and workflows exist in [`.github/workflows/backup.yml`](../.github/workflows/backup.yml) and [`.github/workflows/backup-verify.yml`](../.github/workflows/backup-verify.yml), and `BACKUP_ENCRYPTION_KEY` is defined in [`apps/api/src/config/env.schema.ts`](../apps/api/src/config/env.schema.ts). **Gap:** Automated backup jobs are currently failing and `BACKUP_ENCRYPTION_KEY` is optional at runtime (tracked under #1859). |
+| § 164.312(e)(1) | Transmission security (TLS / HSTS / CORS) | **Implemented** | Helmet security headers, CORS allowlist (`ALLOWED_ORIGINS`, `WEB_URL`), and HTTPS proxy trust (`TRUST_PROXY`) in [`apps/api/src/app.ts`](../apps/api/src/app.ts). |
+| § 164.312(d) | Webhook & link integrity (HMAC signing) | **Implemented** | `QR_CHECKIN_SECRET` and `TELEHEALTH_LINK_SECRET` are enforced as mandatory in production in [`apps/api/src/config/env.ts`](../apps/api/src/config/env.ts). |
+| § 164.308(b)(1) | Business Associate Agreement (BAA) gate for third-party AI/LLM | **Gap / Open** | BAA template exists in [`docs/BAA_TEMPLATE.md`](./BAA_TEMPLATE.md), and de-identification package exists in [`packages/anonymize/`](../packages/anonymize/). **Gap:** [`apps/api/src/lib/llm/index.ts`](../apps/api/src/lib/llm/index.ts) and AI endpoints can transmit clinical text to an external LLM (Google Gemini) with no runtime BAA attestation gate or mandatory de-identification check (tracked under #1859). |
+| § 164.312(b) | PHI redaction in structured logs & error tracking | **Implemented** | Pino redaction paths in [`apps/api/src/utils/logger.ts`](../apps/api/src/utils/logger.ts) and Sentry `beforeSend` PHI scrubber in [`apps/api/src/instrument.ts`](../apps/api/src/instrument.ts). |
+| § 164.410 | Breach notification email transport | **Partial** | Production startup logs a warning if `SMTP_HOST` is unset ([`apps/api/src/config/env.ts`](../apps/api/src/config/env.ts)), but does not block startup. |
 
 ---
 
-## Encryption Implementation Guide
+## 2. Currently Encrypted vs. Non-Encrypted PHI Fields
 
-### Adding a New Encrypted PHI Field
+### Patient Model (`apps/api/src/modules/patients/models/patient.model.ts`)
 
-**1. Update the Mongoose schema** (in model file):
-```typescript
-import { encryptDecrypt } from '@api/utils/encryption.util';
+- **Encrypted at rest (AES-256-GCM via `apps/api/src/lib/encrypt.ts`):**
+  - `contactNumber` (blind-indexed via `contactNumberHash`)
+  - `address`
+  - `dateOfBirth`
+  - `nationalId` (blind-indexed via `nationalIdHash`)
+  - `insurance[].policyNumber`
+  - `insurance[].groupNumber`
+  - `insurance[].insuranceNumber` (blind-indexed via `insuranceNumberHash`)
+- **Stored in plaintext (still PHI — require audit logging, clinic scoping, and storage-layer encryption):**
+  - `firstName`, `lastName`, `sex`, `allergies`, `medications`, `diagnoses`, `surgicalHistory`, `emergencyContacts`
 
-const patientSchema = new Schema({
-  // ... other fields ...
-  newPhiField: {
-    type: String,
-    encrypt: true,  // Enable encryption
-    required: true,
-  }
-});
+### Encounter & Lab Results Models
 
-// Apply encryption middleware
-patientSchema.pre('save', async function() {
-  if (this.isModified('newPhiField')) {
-    this.newPhiField = encryptDecrypt(this.newPhiField, 'encrypt');
-  }
-});
-```
-
-**2. Update the transformer** (to decrypt for API responses):
-```typescript
-export function toPatientResponse(patient) {
-  return {
-    id: patient._id,
-    firstName: patient.firstName,
-    // Decrypt PHI before returning
-    newPhiField: encryptDecrypt(patient.newPhiField, 'decrypt'),
-  };
-}
-```
-
-**3. Add audit logging** (in controller):
-```typescript
-await auditLog(env, {
-  userId: req.user.id,
-  clinicId: req.user.clinicId,
-  action: 'PATIENT_UPDATE',
-  resourceType: 'Patient',
-  resourceId: patientId,
-  outcome: 'SUCCESS',
-  metadata: {
-    fieldsModified: ['newPhiField'],
-    reason: req.body.reason // Why was this changed?
-  }
-});
-```
+- **Current state:** Clinical fields in `Encounter` (chief complaint, SOAP notes, vitals, prescriptions) and `LabResult` are **not** yet field-level encrypted at the application layer. They rely on MongoDB storage-layer encryption, RBAC, and audit logging until field encryption is extended to those models (tracked under #1859).
 
 ---
 
-## Audit Logging Requirements
+## 3. Contributor Pre-Merge Checklist
 
-### When to Call `createAuditLog()`
+Before merging any PR that touches PHI, verify:
 
-**ALWAYS log:**
-- [ ] Patient data access (view, list, search)
-- [ ] Patient data modifications (create, update, delete)
-- [ ] Encounter creation and updates
-- [ ] Lab result access
-- [ ] Export or download of PHI
-- [ ] Authentication events (login, logout, MFA)
-- [ ] Authorization failures (e.g., access denied)
-
-**Example audit log calls**:
-```typescript
-// Log patient access
-await auditLog(env, {
-  userId: req.user.id,
-  clinicId: req.user.clinicId,
-  action: 'PATIENT_VIEW',
-  resourceType: 'Patient',
-  resourceId: patientId,
-  outcome: 'SUCCESS'
-});
-
-// Log failed access attempt
-await auditLog(env, {
-  userId: req.user.id,
-  clinicId: req.user.clinicId,
-  action: 'PATIENT_VIEW',
-  resourceType: 'Patient',
-  resourceId: patientId,
-  outcome: 'FAILURE',
-  metadata: {
-    reason: 'User does not have permission to access this patient'
-  }
-});
-
-// Log export with details
-await auditLog(env, {
-  userId: req.user.id,
-  clinicId: req.user.clinicId,
-  action: 'EXPORT_PATIENT_DATA',
-  resourceType: 'Patient',
-  resourceId: patientId,
-  outcome: 'SUCCESS',
-  metadata: {
-    format: 'CSV',
-    fieldCount: 25,
-    timestamp: new Date()
-  }
-});
-```
-
-### Audit Log Model Schema
-
-Reference: `apps/api/src/modules/audit/audit.model.ts`
-
-```typescript
-interface AuditLog {
-  userId?: ObjectId;           // Who took the action
-  clinicId?: ObjectId;        // Which clinic
-  action: AuditAction;        // What action (enum)
-  resourceType?: string;      // What resource (Patient, Encounter, etc.)
-  resourceId?: string;        // Which specific resource
-  ipAddress?: string;         // From where
-  userAgent?: string;         // Using what client
-  outcome: 'SUCCESS' | 'FAILURE';  // Did it succeed
-  metadata?: Record<string, unknown>;  // Additional context
-  timestamp: Date;            // When
-}
-```
+- [ ] **Field encryption:** Any new identifier/contact/insurance PHI field on `Patient` is added to `PHI_FIELDS` or `INSURANCE_PHI_FIELDS` in `apps/api/src/modules/patients/models/patient.model.ts` (uses `encrypt()` / `decrypt()` from `apps/api/src/lib/encrypt.ts`).
+- [ ] **Tenant isolation:** Every query and mutation scopes by `clinicId` from the authenticated session, never trusting a client-supplied `clinicId` without authorization checks.
+- [ ] **Audit logging:** PHI reads and mutations are covered by `requestAuditMiddleware` / `mutationAuditMiddleware`, or write an explicit entry via `AuditService` when running outside Express (background jobs, scripts).
+- [ ] **No PHI in logs/URLs/Sentry:** Never log patient objects, names, DOBs, national IDs, or clinical notes; add new sensitive body keys to `redact.paths` in `apps/api/src/utils/logger.ts` and `PHI_KEYS` in `apps/api/src/instrument.ts`.
+- [ ] **Third-party / LLM safety:** Do not send unredacted PHI to external APIs or LLMs without a verified BAA and de-identification via `packages/anonymize/`.
+- [ ] **Offline/client storage:** Do not persist raw PHI in `localStorage`, unencrypted IndexedDB, or unencrypted mobile AsyncStorage.
 
 ---
 
-## Data Flow & Logging Checklist
+## 4. Quarterly Compliance Review Procedure
 
-For each endpoint that touches PHI:
+Every quarter, the Security & Compliance Lead (`@Health-watchers/security`) must:
 
-**Question**: Does this endpoint access, modify, or return PHI?
-- [ ] Yes → Continue below
-- [ ] No → Skip to next endpoint
-
-**Question**: Is all PHI encrypted at rest?
-- [ ] Yes → Continue
-- [ ] No → Add encryption (see section above)
-
-**Question**: Is access to this PHI logged?
-- [ ] Yes → Continue
-- [ ] No → Add `auditLog()` call in controller
-
-**Question**: Could PHI leak into logs/errors?
-- [ ] No → Safe to proceed
-- [ ] Yes → Use `sanitizePhiForLogging()` or avoid logging PHI entirely
-
-**Example safe logging**:
-```typescript
-// ❌ BAD — logs PHI
-logger.error(`Failed to update patient ${patient.ssn}`, error);
-
-// ✅ GOOD — logs only ID
-logger.error(`Failed to update patient ${patient._id}`, error);
-
-// ✅ GOOD — uses sanitization utility
-logger.error(`Failed to process patient`, {
-  patientId: patient._id,
-  error: error.message // NOT error.data which might contain PHI
-});
-```
-
----
-
-## Encryption Key Rotation
-
-**Annual rotation required by HIPAA:**
-
-1. **Generate new key**:
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-   ```
-
-2. **Update environment**:
-   ```bash
-   # In production secrets manager
-   FIELD_ENCRYPTION_KEY=<new_key_hex>
-   ```
-
-3. **Re-encrypt data**:
-   ```bash
-   npm run scripts:reencrypt-fields --old-key <old_key> --new-key <new_key>
-   ```
-
-4. **Audit trail**:
-   - Log the rotation event
-   - Record who rotated the key and when
-   - Verify all data is accessible with new key
-
----
-
-## Common Mistakes to Avoid
-
-### ❌ Logging PHI
-
-```typescript
-// DON'T
-logger.info(`Patient ${patient.ssn} viewed by user ${userId}`);
-console.error(`Encounter for ${patient.firstName} not found`);
-```
-
-### ❌ Storing PHI in URLs
-
-```typescript
-// DON'T
-GET /api/patients?name=John&ssn=123-45-6789
-
-// DO
-GET /api/patients/:id
-```
-
-### ❌ Forgetting Audit Logs
-
-```typescript
-// DON'T
-async function getPatient(id) {
-  return PatientModel.findById(id);  // No audit log!
-}
-
-// DO
-async function getPatient(id) {
-  const patient = PatientModel.findById(id);
-  await auditLog(env, {
-    action: 'PATIENT_VIEW',
-    resourceId: id,
-    outcome: 'SUCCESS'
-  });
-  return patient;
-}
-```
-
-### ❌ Unencrypted New Fields
-
-```typescript
-// DON'T — sensitive data left unencrypted
-phoneNumber: { type: String }  // Plaintext!
-
-// DO — mark sensitive fields for encryption
-phoneNumber: { type: String, encrypt: true }
-```
-
----
-
-## Testing Your Changes
-
-**Before submitting PR:**
-
-1. **Verify encryption works**:
-   ```bash
-   # Temporarily log the encrypted field value
-   const encrypted = patient.newPhiField;  // Should be garbled hex
-   const decrypted = encryptDecrypt(encrypted, 'decrypt');  // Should be plaintext
-   ```
-
-2. **Verify audit logging**:
-   ```bash
-   # Check that audit logs are created
-   db.audit_logs.find({ resourceId: "test_patient_id" })
-   ```
-
-3. **Verify no PHI in logs**:
-   ```bash
-   # Search logs for SSN/MRN patterns
-   grep -r "^\d{3}-\d{2}-\d{4}" logs/
-   ```
-
-4. **Check Sentry for leaked PHI**:
-   - Visit Sentry dashboard
-   - Search for error messages
-   - Verify no SSN/MRN/diagnosis appears in stack traces
-
----
-
-## PR Template Update
-
-**Add this to your PR description:**
-
-```markdown
-## HIPAA Compliance Checklist
-
-- [ ] This change does/does not touch PHI
-- [ ] All new PHI fields are encrypted at rest
-- [ ] All PHI access is logged via `createAuditLog()`
-- [ ] No PHI appears in logs, error messages, or URLs
-- [ ] Encryption keys are properly configured
-- [ ] Changes comply with SECURITY.md and SECURITY_POLICY.md
-```
-
----
-
-## Resources
-
-- **SECURITY.md** — Comprehensive security guide
-- **SECURITY_POLICY.md** — HIPAA compliance policies
-- **ENV_REFERENCE.md** — Encryption key configuration
-- **audit.model.ts** — Audit log schema and validation
-- **encryption.util.ts** — Encryption/decryption utilities
-- **Compliance Scripts**: `scripts/audit/generate-compliance-report.sh`
-
----
-
-## Questions?
-
-- Review `SECURITY.md` and `SECURITY_POLICY.md` first
-- Check existing audit log implementations in other endpoints
-- Ask in #security Slack channel
-- Open a compliance issue: https://github.com/Health-Watchers/health_watchers/issues/new?template=security.md
+1. Re-audit each row in Section 1 against `main` and update Status + Evidence links.
+2. Verify that `npm run env:check` passes and that production deployment manifests (`helm/`, `k8s/`, `terraform/`) require all encryption keys.
+3. Confirm backup and restore verification runs (`.github/workflows/backup-verify.yml`) have succeeded in the past 30 days.
+4. Confirm annual key-rotation schedules for `FIELD_ENCRYPTION_KEY` (`FIELD_ENCRYPTION_KEY_VERSION` dual-read) and `AUDIT_ENCRYPTION_KEY`.
+5. Update `Last Audited` and `Next Scheduled Review` at the top of this file and open tracking issues for any newly discovered gaps.

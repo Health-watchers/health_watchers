@@ -2,6 +2,205 @@ import { BASE_FEE } from '@stellar/stellar-sdk';
 import logger from './logger.js';
 
 /**
+ * Minimal shape of a Horizon fee stats response needed for fee estimation.
+ */
+export interface HorizonFeeStats {
+  last_ledger_base_fee?: string | number;
+  base_fee?: string | number;
+  fee_charged?: {
+    min?: string | number;
+    mode?: string | number;
+    p50?: string | number;
+    p90?: string | number;
+    max?: string | number;
+  };
+  max_fee?: {
+    min?: string | number;
+    mode?: string | number;
+    p50?: string | number;
+    p90?: string | number;
+    max?: string | number;
+  };
+}
+
+export interface FeeStatsSnapshot {
+  baseFeeRate: number;
+  pendingOperations: number;
+  fetchedAt: number;
+  source: 'horizon' | 'fallback';
+}
+
+export interface FeeRecalculationResult extends FeeCalculationResult {
+  feeStats: FeeStatsSnapshot;
+  recalculated: boolean;
+}
+
+export interface FeeCalculatorOptions {
+  /** Maximum age (ms) of a cached fee stats snapshot before it is refreshed. */
+  cacheTtlMs?: number;
+  /** Fetches current fee stats from Horizon. */
+  fetchFeeStats?: () => Promise<HorizonFeeStats | null | undefined>;
+  /** Clock used for TTL checks (injectable for tests). */
+  now?: () => number;
+}
+
+const DEFAULT_CACHE_TTL_MS = 30_000;
+const DEFAULT_FALLBACK_BASE_FEE = parseInt(BASE_FEE, 10) || 100;
+
+function parsePositiveInt(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const num = typeof value === 'number' ? value : parseInt(String(value), 10);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.floor(num);
+}
+
+/**
+ * Derive a base fee rate and pending-operation estimate from a Horizon fee
+ * stats payload. Returns null when the payload is malformed or unusable so
+ * callers can fall back to safe defaults.
+ */
+export function parseHorizonFeeStats(
+  stats: HorizonFeeStats | null | undefined
+): { baseFeeRate: number; pendingOperations: number } | null {
+  if (!stats || typeof stats !== 'object') return null;
+
+  const baseFeeRate =
+    parsePositiveInt(stats.last_ledger_base_fee) ??
+    parsePositiveInt(stats.base_fee) ??
+    parsePositiveInt(stats.fee_charged?.mode) ??
+    parsePositiveInt(stats.fee_charged?.p50);
+
+  if (baseFeeRate === null) return null;
+
+  // Horizon does not expose a pending-operation count directly; approximate
+  // congestion from the ratio of p90 fee to base fee when available.
+  const p90 = parsePositiveInt(stats.fee_charged?.p90);
+  let pendingOperations = 0;
+  if (p90 !== null && baseFeeRate > 0) {
+    const ratio = p90 / baseFeeRate;
+    if (Number.isFinite(ratio) && ratio > 1) {
+      pendingOperations = Math.min(1000, Math.round((ratio - 1) * 100));
+    }
+  }
+
+  return { baseFeeRate, pendingOperations };
+}
+
+/**
+ * Fee calculator with a bounded TTL cache for Horizon fee stats.
+ *
+ * Estimates are always derived from the current fee stats snapshot; the cache
+ * is invalidated when the snapshot changes or expires so stored estimates do
+ * not drift from the fee submitted to Horizon.
+ */
+export class FeeCalculator {
+  private readonly cacheTtlMs: number;
+  private readonly fetchFeeStats?: () => Promise<HorizonFeeStats | null | undefined>;
+  private readonly now: () => number;
+  private snapshot: FeeStatsSnapshot | null = null;
+  private inFlight: Promise<FeeStatsSnapshot> | null = null;
+
+  constructor(options: FeeCalculatorOptions = {}) {
+    this.cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
+    this.fetchFeeStats = options.fetchFeeStats;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  /** Invalidate the cached snapshot so the next read refetches from Horizon. */
+  invalidate(): void {
+    this.snapshot = null;
+  }
+
+  /** Return the current cached snapshot, if any (for diagnostics/tests). */
+  getCachedSnapshot(): FeeStatsSnapshot | null {
+    return this.snapshot;
+  }
+
+  private isFresh(snapshot: FeeStatsSnapshot | null): snapshot is FeeStatsSnapshot {
+    if (!snapshot) return false;
+    return this.now() - snapshot.fetchedAt < this.cacheTtlMs;
+  }
+
+  /**
+   * Fetch (or reuse a fresh) fee stats snapshot. Concurrent callers share a
+   * single in-flight request to avoid stampeding Horizon.
+   */
+  async getFeeStats(): Promise<FeeStatsSnapshot> {
+    if (this.isFresh(this.snapshot)) {
+      return this.snapshot;
+    }
+
+    if (this.inFlight) {
+      return this.inFlight;
+    }
+
+    const request = this.loadFeeStats();
+    this.inFlight = request;
+    try {
+      return await request;
+    } finally {
+      if (this.inFlight === request) {
+        this.inFlight = null;
+      }
+    }
+  }
+
+  private async loadFeeStats(): Promise<FeeStatsSnapshot> {
+    const fetchedAt = this.now();
+    let parsed: { baseFeeRate: number; pendingOperations: number } | null = null;
+
+    if (this.fetchFeeStats) {
+      try {
+        const raw = await this.fetchFeeStats();
+        parsed = parseHorizonFeeStats(raw);
+        if (!parsed) {
+          logger.warn('Malformed Horizon fee stats response; using fallback fee');
+        }
+      } catch (error) {
+        logger.warn({ error }, 'Failed to fetch Horizon fee stats; using fallback fee');
+      }
+    }
+
+    const snapshot: FeeStatsSnapshot = parsed
+      ? { ...parsed, fetchedAt, source: 'horizon' }
+      : {
+          baseFeeRate: DEFAULT_FALLBACK_BASE_FEE,
+          pendingOperations: 0,
+          fetchedAt,
+          source: 'fallback',
+        };
+
+    this.snapshot = snapshot;
+    return snapshot;
+  }
+
+  /**
+   * Recalculate the complete fee using current Horizon fee stats. This is the
+   * path used when building/submitting transactions so the stored estimate
+   * matches the fee submitted to Horizon.
+   */
+  async recalculateFee(options: {
+    numberOfOperations?: number;
+    subsidyLevel?: string;
+    forceRefresh?: boolean;
+  } = {}): Promise<FeeRecalculationResult> {
+    if (options.forceRefresh) {
+      this.invalidate();
+    }
+
+    const stats = await this.getFeeStats();
+    const result = calculateCompleteFeatures({
+      numberOfOperations: options.numberOfOperations,
+      baseFeeRate: stats.baseFeeRate,
+      pendingOperations: stats.pendingOperations,
+      subsidyLevel: options.subsidyLevel,
+    });
+
+    return { ...result, feeStats: stats, recalculated: true };
+  }
+}
+
+/**
  * Fee calculation service for Stellar transactions
  * Handles base fees, surge pricing, and subsidies
  */

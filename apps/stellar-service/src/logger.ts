@@ -1,16 +1,17 @@
 import pino from 'pino';
 import { getRequestId, getClinicId, getUserId } from './request-context.js';
+import { stellarConfig } from './config.js';
 
-const SERVICE_NAME = process.env.SERVICE_NAME ?? 'stellar-service';
+const SERVICE_NAME = stellarConfig.serviceName;
 
 const base = pino({
-  level: process.env.LOG_LEVEL ?? 'info',
+  level: stellarConfig.logLevel,
   base: { service: SERVICE_NAME },
   timestamp: pino.stdTimeFunctions.isoTime,
   formatters: {
     level: (label) => ({ level: label }),
   },
-  ...(process.env.NODE_ENV !== 'production'
+  ...(stellarConfig.nodeEnv !== 'production'
     ? { transport: { target: 'pino-pretty', options: { colorize: true } } }
     : {}),
 });

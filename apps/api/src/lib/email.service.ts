@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { config } from '@health-watchers/config';
 import logger from '@api/utils/logger';
+import { env } from '@api/config/env';
 
 /**
  * Basic email service using Nodemailer.
@@ -8,15 +9,15 @@ import logger from '@api/utils/logger';
  */
 
 const transporter = nodemailer.createTransport({
-  host: process.env.EMAIL_HOST || 'smtp.mailtrap.io',
-  port: parseInt(process.env.EMAIL_PORT || '2525'),
+  host: env.SMTP_HOST || 'smtp.mailtrap.io',
+  port: parseInt(env.SMTP_PORT || '587', 10),
   auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
+    user: env.SMTP_USER,
+    pass: env.SMTP_PASS,
   },
 });
 
-const APP_BASE_URL = () => process.env.APP_BASE_URL || 'http://localhost:3000';
+const APP_BASE_URL = () => env.APP_BASE_URL;
 
 type EmailLanguage = 'en' | 'fr';
 
@@ -194,11 +195,11 @@ function buildAiSummaryReadyEmail(
  * Currently sends synchronously, but could be moved to a background job queue (e.g. BullMQ).
  */
 export async function enqueue(to: string, subject: string, text: string, html?: string) {
-  if (process.env.NODE_ENV === 'test') return;
+  if (env.NODE_ENV === 'test') return;
 
   try {
     const info = await transporter.sendMail({
-      from: `"Health Watchers" <${process.env.EMAIL_FROM || 'noreply@healthwatchers.com'}>`,
+      from: `"Health Watchers" <${env.SMTP_FROM}>`,
       to,
       subject,
       text,

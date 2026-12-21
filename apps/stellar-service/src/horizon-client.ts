@@ -323,6 +323,71 @@ class ResilientHorizonClient {
   }
 
   /**
+   * Look up a transaction by hash on Horizon, using the resilient failover
+   * path. A 404 response is treated as "not found" (the transaction may not
+   * have been ingested yet), while malformed payloads raise a distinct error so
+   * callers can distinguish them from transport failures.
+   */
+  async getTransactionByHash(hash: string): Promise<{
+    found: boolean;
+    successful: boolean;
+    hash: string;
+    ledger: number | null;
+    createdAt: string | null;
+  }> {
+    if (!hash || typeof hash !== 'string') {
+      throw new Error('Transaction hash is required');
+    }
+
+    try {
+      const record = await this.executeWithFailover(
+        (server) => server.transactions().transaction(hash).call(),
+        'transaction'
+      );
+
+      if (!record || typeof record !== 'object') {
+        throw new Error('Malformed transaction payload from Horizon');
+      }
+
+      const raw = record as any;
+      const resolvedHash = raw.hash ?? raw.id;
+      if (typeof resolvedHash !== 'string' || resolvedHash.length === 0) {
+        throw new Error('Malformed transaction payload from Horizon: missing hash');
+      }
+
+      const ledgerValue = raw.ledger_attr ?? raw.ledger;
+      const ledger =
+        ledgerValue === undefined || ledgerValue === null
+          ? null
+          : Number.isFinite(Number(ledgerValue))
+            ? Number(ledgerValue)
+            : null;
+
+      const createdAt = typeof raw.created_at === 'string' ? raw.created_at : null;
+
+      return {
+        found: true,
+        successful: raw.successful === true,
+        hash: resolvedHash,
+        ledger,
+        createdAt,
+      };
+    } catch (error) {
+      const status = (error as any)?.response?.status ?? (error as any)?.status;
+      if (status === 404) {
+        return {
+          found: false,
+          successful: false,
+          hash,
+          ledger: null,
+          createdAt: null,
+        };
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Discover paths for a strict-send payment: the sender specifies the exact
    * source amount and Horizon returns the destination amounts achievable.
    */
@@ -392,6 +457,68 @@ class ResilientHorizonClient {
         ) ?? sourceAssets[0];
       return ResilientHorizonClient.normalizePathRecord(record, srcAsset, destinationAsset);
     });
+  }
+
+  /**
+   * Fetch the current network fee stats from Horizon, using the existing
+   * failover / circuit-breaker logic and latency metrics.
+   *
+   * Returns a normalized fee rate (stroops per operation) derived from the
+   * network's fee stats so the fee calculator can recalculate stale estimates.
+   * Throws if the response is malformed or contains no usable fee data.
+   */
+  async getFeeStats(): Promise<{
+    feeRate: number;
+    baseFee: number;
+    p50: number;
+    p90: number;
+    p99: number;
+    maxFee: number;
+    lastLedgerBaseFee: number;
+    ledgerCapacityUsage: number;
+  }> {
+    const stats = await this.executeWithFailover(
+      (server) => server.feeStats(),
+      'feeStats'
+    );
+
+    const raw = stats as any;
+    if (!raw || typeof raw !== 'object') {
+      throw new Error('Malformed Horizon fee stats response');
+    }
+
+    const toNumber = (value: unknown): number | undefined => {
+      if (value === null || value === undefined) return undefined;
+      const n = typeof value === 'number' ? value : Number(value);
+      return Number.isFinite(n) && n >= 0 ? n : undefined;
+    };
+
+    const baseFee = toNumber(raw.last_ledger_base_fee ?? raw.lastLedgerBaseFee);
+    const p50 = toNumber(raw.fee_charged?.p50 ?? raw.feeCharged?.p50);
+    const p90 = toNumber(raw.fee_charged?.p90 ?? raw.feeCharged?.p90);
+    const p99 = toNumber(raw.fee_charged?.p99 ?? raw.feeCharged?.p99);
+    const maxFee = toNumber(raw.max_fee?.p99 ?? raw.maxFee?.p99 ?? raw.max_fee?.max);
+    const lastLedgerBaseFee = toNumber(raw.last_ledger_base_fee ?? raw.lastLedgerBaseFee);
+    const ledgerCapacityUsage = toNumber(raw.ledger_capacity_usage ?? raw.ledgerCapacityUsage);
+
+    if (baseFee === undefined && p50 === undefined && p90 === undefined && p99 === undefined) {
+      throw new Error('Horizon fee stats response missing fee data');
+    }
+
+    // Prefer the p90 fee charged as the recommended fee rate; fall back to
+    // base fee or p50 when the percentile is unavailable.
+    const feeRate = p90 ?? baseFee ?? p50 ?? p99 ?? 0;
+
+    return {
+      feeRate,
+      baseFee: baseFee ?? feeRate,
+      p50: p50 ?? feeRate,
+      p90: p90 ?? feeRate,
+      p99: p99 ?? feeRate,
+      maxFee: maxFee ?? feeRate,
+      lastLedgerBaseFee: lastLedgerBaseFee ?? baseFee ?? feeRate,
+      ledgerCapacityUsage: ledgerCapacityUsage ?? 0,
+    };
   }
 
   getCurrentEndpoint(): HorizonEndpoint {

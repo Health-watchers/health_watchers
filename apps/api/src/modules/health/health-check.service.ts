@@ -11,6 +11,7 @@ import {
 } from '../payments/services/payment-expiration-job';
 import logger from '../../utils/logger';
 
+import { env, APP_PACKAGE_VERSION } from '@api/config/env';
 export type ServiceStatus = 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
 
 export interface ServiceCheck {
@@ -256,8 +257,8 @@ export async function runComprehensiveHealthCheck(): Promise<ComprehensiveHealth
 
   const result: ComprehensiveHealthResult = {
     status,
-    version: process.env.npm_package_version || '1.0.0',
-    environment: process.env.NODE_ENV || 'development',
+    version: APP_PACKAGE_VERSION || '1.0.0',
+    environment: env.NODE_ENV || 'development',
     uptime: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
     services,

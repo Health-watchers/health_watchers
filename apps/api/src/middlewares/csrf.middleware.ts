@@ -28,6 +28,7 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 
+import { env } from '@api/config/env';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** 8-hour token lifetime — long enough for a work session, short enough to
@@ -70,7 +71,7 @@ export function csrfMiddleware(req: Request, res: Response, next: NextFunction):
     const token = crypto.randomBytes(32).toString('hex');
     res.cookie('csrf-token', token, {
       httpOnly: false,        // must be readable by client-side JS
-      secure: process.env.NODE_ENV === 'production',
+      secure: env.NODE_ENV === 'production',
       sameSite: 'strict',
       path: '/',
       maxAge: CSRF_TOKEN_MAX_AGE_MS,

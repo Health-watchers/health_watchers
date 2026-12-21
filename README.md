@@ -1,29 +1,41 @@
 # Health Watchers
 
 [![CI/CD Pipeline](https://github.com/Health-watchers/health_watchers/actions/workflows/ci.yml/badge.svg)](https://github.com/Health-watchers/health_watchers/actions/workflows/ci.yml)
-[![Docs](https://github.com/Health-watchers/health_watchers/actions/workflows/docs.yml/badge.svg)](https://github.com/Health-watchers/health_watchers/actions/workflows/docs.yml)
-[![Lighthouse CI](https://github.com/Health-watchers/health_watchers/actions/workflows/lighthouse.yml/badge.svg)](https://github.com/Health-watchers/health_watchers/actions/workflows/lighthouse.yml)
+[![Docs Lint & Link Check](https://github.com/Health-watchers/health_watchers/actions/workflows/docs-lint.yml/badge.svg)](https://github.com/Health-watchers/health_watchers/actions/workflows/docs-lint.yml)
+[![Security Scan](https://github.com/Health-watchers/health_watchers/actions/workflows/security-scan.yml/badge.svg)](https://github.com/Health-watchers/health_watchers/actions/workflows/security-scan.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
-[![npm Version](https://img.shields.io/badge/npm-10.8.2-blue.svg)](https://www.npmjs.com/)
+[![npm Version](https://img.shields.io/badge/npm-10.9.2-blue.svg)](https://www.npmjs.com/)
 
-A HIPAA-compliant healthcare management platform built with Next.js, Express, and Stellar blockchain integration for secure patient data management and payment processing.
+A healthcare management platform **designed to support HIPAA compliance**, built with Next.js, Express, and Stellar blockchain integration for secure patient data management and payment processing. See [`docs/HIPAA_COMPLIANCE_CHECKLIST.md`](docs/HIPAA_COMPLIANCE_CHECKLIST.md) for the current control audit and open compliance hardening items.
 
 ## Documentation
 
-- **Documentation site**: [`apps/docs`](apps/docs/README.md) (Docusaurus). It has module guides for every API module and a User Guide for clinic staff, and is published to GitHub Pages by the [Docs workflow](.github/workflows/docs.yml). Run it locally with `cd apps/docs && npm ci && npm start`.
-- **Engineering docs index**: [`docs/README.md`](docs/README.md)
+- **Contributor onboarding**: [`docs/CONTRIBUTOR_ONBOARDING.md`](docs/CONTRIBUTOR_ONBOARDING.md)
+- **Documentation site**: [`apps/docs`](apps/docs/README.md) (Docusaurus). Canonical home for clinic staff user guides and published API module guides. Run locally with `cd apps/docs && npm ci && npm start`.
+- **Engineering docs index**: [`docs/README.md`](docs/README.md) (ADRs, runbooks, architecture, compliance, and generated [`docs/ENV_REFERENCE.md`](docs/ENV_REFERENCE.md))
 - **Contributing**: [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **Security policy**: [`SECURITY.md`](SECURITY.md)
 - **Changelog**: [`CHANGELOG.md`](CHANGELOG.md)
+
+## Project Status
+
+| Component | Path | Status | Notes |
+|-----------|------|--------|-------|
+| REST API | `apps/api` | **Production-ready** (see compliance checklist) | Express + TypeScript + MongoDB + Redis; review [`docs/HIPAA_COMPLIANCE_CHECKLIST.md`](docs/HIPAA_COMPLIANCE_CHECKLIST.md) before handling live ePHI. |
+| Web Application | `apps/web` | **Production-ready** | Next.js 14 staff dashboard and patient portal. |
+| Stellar Service | `apps/stellar-service` | **Beta (Testnet)** | Testnet payment processing works; mainnet requires `MAINNET_CONFIRMED=true` and operational key-custody review. |
+| Mobile App | `apps/mobile` | **Experimental** | React Native (Expo) client; offline PHI encryption is not yet implemented. |
+| Soroban Escrow Contract | `contracts/` | **Experimental** | Smart contract development and testnet integration in progress. |
+| Client SDKs | `sdks/` | **Experimental** | Early-stage TypeScript/Python SDK wrappers. |
 
 ## Features
 
 - 🏥 Patient management with comprehensive health records
 - 📅 Medical encounter tracking and documentation
 - 💳 Blockchain-based payment processing via Stellar
-- 🔐 HIPAA-compliant authentication and authorization
-- 🌐 Internationalization support (English, French)
+- 🔐 Role-based authentication and authorization designed to support HIPAA access controls
+- 🌐 Internationalization support: English (`en`) and French (`fr`) complete; Hausa (`ha`), Yoruba (`yo`), and Portuguese (`pt`) shipped with partial translations (verified with `npm run i18n:check`)
 - 🎨 Modern, accessible UI with Tailwind CSS
 - 🌙 Dark mode support with persistent theme preference
 - 🔄 Real-time data synchronization with React Query
@@ -36,11 +48,8 @@ payment tables, CDS panels, encounter forms, the portal subsection, and charts
 
 Toggle the theme from the header using the sun/moon button (`ThemeToggle`). The choice is
 persisted in `localStorage` and re-applied on load by `ThemeSync`, so your preference survives
-reloads and new sessions. If no preference is stored, the app follows your OS setting.
-
-![Health Watchers dashboard in dark mode](docs/assets/dark-mode-dashboard.png)
-
-*Dashboard in dark mode — charts, tables, and cards all use `dark:` Tailwind variants.*
+reloads and new sessions. If no preference is stored, the app follows your OS setting. See
+[`docs/theming-system.md`](docs/theming-system.md) for theme token details.
 
 ## Tech Stack
 
@@ -55,54 +64,51 @@ reloads and new sessions. If no preference is stored, the app follows your OS se
 
 ### Prerequisites
 
-- Node.js >= 20.0.0
-- npm 10.8.2
-- Docker and Docker Compose
+- Node.js >= 20.0.0 (see `.nvmrc`)
+- npm 10.9.2 (declared in `package.json` `packageManager`)
+- Docker and Docker Compose (v2)
+
+For a step-by-step walkthrough including first-PR conventions, see [`docs/CONTRIBUTOR_ONBOARDING.md`](docs/CONTRIBUTOR_ONBOARDING.md).
 
 ### Quick Start with Docker Compose Profiles
 
-We've consolidated all Docker Compose configurations into a single file with profiles. Choose what you need:
+All standard Docker Compose services are consolidated in `docker-compose.yml` using profiles:
 
-#### Development Environment (Recommended)
+#### Core Development Stack (Recommended)
 
 ```bash
 # 1. Clone the repository
 git clone https://github.com/Health-watchers/health_watchers.git
 cd health_watchers
 
-# 2. Copy environment configuration
+# 2. Copy environment configuration (generated from Zod schemas)
 cp .env.example .env
 
-# 3. Start development services using docker-compose.dev.yml
-# Includes: MongoDB, Redis, API, Web
-docker compose -f docker-compose.dev.yml up -d
+# 3. Start core services using docker-compose.yml profiles
+# Includes: MongoDB, Redis, API, Web, Stellar Service, Jaeger
+docker compose --profile core up -d
+# (Shortcut: npm run dev:infra)
 
 # 4. Access the application
 # Web UI: http://localhost:3000
 # API: http://localhost:3001
+# Stellar Service: http://localhost:3002
+# Jaeger UI: http://localhost:16686
 # MongoDB: localhost:27017
 # Redis: localhost:6379
 ```
 
+> **Lightweight alternative:** If you only want MongoDB, Redis, API, and Web without Stellar Service or Jaeger, you can run `docker compose -f docker-compose.dev.yml up -d`.
+
 **Why Redis in Development?**
 
-Redis is now required in the development environment for:
+Redis is required in the development environment for:
 - Rate limiting (prevents abuse, tracks API usage)
 - Session caching (faster authentication)
 - Idempotency keys (prevents duplicate payments)
+- BullMQ background job queues
 
-Without Redis, some features will fail. The dev environment mirrors production more closely.
-
-#### Core Services Only
-
-```bash
-# Start core + Jaeger for distributed tracing
-docker compose --profile core up -d
-
-# Web UI: http://localhost:3000
-# API: http://localhost:3001
-# Jaeger UI: http://localhost:16686
-```
+Without Redis, some features will degrade or fail. The dev environment mirrors production more closely.
 
 #### With Development Tools
 
@@ -267,7 +273,7 @@ npm run test --workspace=mobile                 # React Native tests
 - **Database Isolation**: Integration tests use `mongodb-memory-server` for per-test DB isolation
 - **Fixture Factories**: Type-safe test data builders (Patient, User, Payment, Encounter, Clinic)
 - **Serial Execution**: Integration tests run with `--runInBand` to ensure complete isolation
-- **Comprehensive Security Tests**: HIPAA-compliant security header validation
+- **Comprehensive Security Tests**: Security header and access-control validation
 - **Mobile Testing**: Full Jest + React Native Testing Library setup with mocked Expo modules
 
 **Test Structure:**
@@ -285,26 +291,26 @@ npm run test --workspace=mobile                 # React Native tests
 
 ### Environment Variables
 
-See `.env.example` for a complete list of required environment variables. Key variables include:
+See [`.env.example`](.env.example) and [`docs/ENV_REFERENCE.md`](docs/ENV_REFERENCE.md) (auto-generated from the Zod schemas via `npm run env:generate` and checked in CI via `npm run env:check`). Key variables include:
 
 - `MONGO_URI` - MongoDB connection string
-- `JWT_ACCESS_TOKEN_SECRET` - JWT signing secret
-- `STELLAR_NETWORK` - Stellar network (testnet/mainnet)
-- `GEMINI_API_KEY` - Google Gemini API for AI features
+- `JWT_ACCESS_TOKEN_SECRET` / `JWT_REFRESH_TOKEN_SECRET` - JWT signing secrets (min 32 chars)
+- `STELLAR_NETWORK` - Stellar network (`testnet` or `mainnet`)
+- `GEMINI_API_KEY` - Google Gemini API key for AI features (requires a signed BAA before sending PHI)
 - `NEXT_PUBLIC_API_URL` - API endpoint for frontend
 
 ## Security & Compliance
 
-Health Watchers is designed with HIPAA compliance in mind:
+Health Watchers is **designed to support HIPAA compliance** (not yet certified out of the box — see [`docs/HIPAA_COMPLIANCE_CHECKLIST.md`](docs/HIPAA_COMPLIANCE_CHECKLIST.md) for the audited control matrix and open gaps):
 
-- 🔒 End-to-end encryption for sensitive data
-- 🔑 Secure JWT-based authentication
-- 📝 Comprehensive audit logging
-- 🔄 Regular security updates and dependency scanning
-- 🛡️ Input validation and sanitization
-- 🔐 Secrets management with AWS Secrets Manager support
+- 🔒 AES-256-GCM field-level encryption for Patient identifier/contact/insurance PHI
+- 🔑 Secure JWT-based authentication with refresh tokens and WebAuthn/passkey support
+- 📝 Request and mutation audit logging with hash-chain integrity
+- 🔄 Automated dependency and secret scanning
+- 🛡️ Zod input validation and HTML sanitization
+- 🔐 Secrets management with AWS Secrets Manager / Kubernetes ESO support
 
-For detailed security guidelines, see [`SECURITY.md`](SECURITY.md) and [`docs/SECURITY_POLICY.md`](docs/SECURITY_POLICY.md). For day-to-day rules on handling patient data in code, see [`docs/PHI_HANDLING_GUIDE.md`](docs/PHI_HANDLING_GUIDE.md); for onboarding a new vendor that will touch PHI, see [`docs/BAA_TEMPLATE.md`](docs/BAA_TEMPLATE.md).
+For vulnerability disclosure, see [`SECURITY.md`](SECURITY.md). For threat modeling and incident response, see [`docs/SECURITY_POLICY.md`](docs/SECURITY_POLICY.md). For day-to-day rules on handling patient data in code, see [`docs/PHI_HANDLING_GUIDE.md`](docs/PHI_HANDLING_GUIDE.md); for onboarding a new vendor that will touch PHI, see [`docs/BAA_TEMPLATE.md`](docs/BAA_TEMPLATE.md).
 
 ## Logging & Tracing
 
@@ -370,29 +376,16 @@ If a migration causes issues in production:
 2. Fix the migration file.
 3. Re-run `npm run migrate:up --workspace=api`.
 
-## Testing
-
-```bash
-# Run all tests
-npm test
-
-# Run tests with coverage
-npm run test:coverage
-
-# Run tests in watch mode
-npm run test:watch
-```
-
 ## Deployment
 
 ### Docker Production Deployment
 
 ```bash
 # Build production images
-docker-compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core build
 
 # Start production services
-docker-compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile core up -d
 ```
 
 ### Manual Production Deployment

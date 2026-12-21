@@ -22,7 +22,7 @@ Example:
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -30,6 +30,10 @@ __all__ = [
     "HealthWatchersError",
     "HealthWatchersAPIError",
     "HealthWatchersClient",
+    "EncountersResource",
+    "LabResultsResource",
+    "DocumentsResource",
+    "WebhooksResource",
 ]
 
 DEFAULT_TIMEOUT = 30  # seconds
@@ -329,6 +333,259 @@ class PaymentsResource(_BaseResource):
         )
 
 
+class EncountersResource(_BaseResource):
+    """Access to the ``/encounters`` endpoints."""
+
+    def create(
+        self,
+        patient_id: str,
+        chief_complaint: str,
+        symptoms: Optional[List[str]] = None,
+        diagnosis: Optional[str] = None,
+        icd10_codes: Optional[List[str]] = None,
+        treatment_plan: Optional[str] = None,
+        vitals: Optional[Dict[str, Any]] = None,
+        notes: Optional[str] = None,
+        follow_up_date: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Create a clinical encounter."""
+        body: Dict[str, Any] = {
+            "patientId": patient_id,
+            "chiefComplaint": chief_complaint,
+        }
+        if symptoms is not None:
+            body["symptoms"] = symptoms
+        if diagnosis is not None:
+            body["diagnosis"] = diagnosis
+        if icd10_codes is not None:
+            body["icd10Codes"] = icd10_codes
+        if treatment_plan is not None:
+            body["treatmentPlan"] = treatment_plan
+        if vitals is not None:
+            body["vitals"] = vitals
+        if notes is not None:
+            body["notes"] = notes
+        if follow_up_date is not None:
+            body["followUpDate"] = follow_up_date
+        return self._request_payload("POST", "/encounters", json=body)
+
+    def list(
+        self,
+        patient_id: Optional[str] = None,
+        doctor_id: Optional[str] = None,
+        status: Optional[str] = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> Dict[str, Any]:
+        """List encounters (paginated, filterable)."""
+        params: Dict[str, Any] = {"page": page, "limit": limit}
+        if patient_id is not None:
+            params["patientId"] = patient_id
+        if doctor_id is not None:
+            params["doctorId"] = doctor_id
+        if status is not None:
+            params["status"] = status
+        return self._request("GET", "/encounters", params=params)
+
+    def get(self, encounter_id: str) -> Dict[str, Any]:
+        """Fetch a single encounter by ID."""
+        return self._request_payload("GET", f"/encounters/{encounter_id}")
+
+    def list_by_patient(self, patient_id: str) -> Dict[str, Any]:
+        """List encounters for a specific patient."""
+        return self._request("GET", f"/encounters/patient/{patient_id}")
+
+    def update(self, encounter_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Partially update an encounter."""
+        return self._request_payload("PATCH", f"/encounters/{encounter_id}", json=updates)
+
+    def delete(self, encounter_id: str) -> Dict[str, Any]:
+        """Delete an encounter."""
+        return self._request("DELETE", f"/encounters/{encounter_id}")
+
+
+class LabResultsResource(_BaseResource):
+    """Access to the ``/lab-results`` endpoints."""
+
+    def create(
+        self,
+        patient_id: str,
+        test_name: str,
+        encounter_id: Optional[str] = None,
+        test_code: Optional[str] = None,
+        category: Optional[str] = None,
+        priority: Optional[str] = None,
+        notes: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Order or create a lab result record."""
+        body: Dict[str, Any] = {
+            "patientId": patient_id,
+            "testName": test_name,
+        }
+        if encounter_id is not None:
+            body["encounterId"] = encounter_id
+        if test_code is not None:
+            body["testCode"] = test_code
+        if category is not None:
+            body["category"] = category
+        if priority is not None:
+            body["priority"] = priority
+        if notes is not None:
+            body["notes"] = notes
+        return self._request_payload("POST", "/lab-results", json=body)
+
+    def list(
+        self,
+        patient_id: Optional[str] = None,
+        encounter_id: Optional[str] = None,
+        status: Optional[str] = None,
+        is_critical: Optional[bool] = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> Dict[str, Any]:
+        """List lab results (paginated, filterable)."""
+        params: Dict[str, Any] = {"page": page, "limit": limit}
+        if patient_id is not None:
+            params["patientId"] = patient_id
+        if encounter_id is not None:
+            params["encounterId"] = encounter_id
+        if status is not None:
+            params["status"] = status
+        if is_critical is not None:
+            params["isCritical"] = str(is_critical).lower()
+        return self._request("GET", "/lab-results", params=params)
+
+    def list_critical(self) -> Dict[str, Any]:
+        """List unacknowledged critical lab results."""
+        return self._request("GET", "/lab-results/critical")
+
+    def get(self, lab_result_id: str) -> Dict[str, Any]:
+        """Fetch a single lab result by ID."""
+        return self._request_payload("GET", f"/lab-results/{lab_result_id}")
+
+    def submit_results(
+        self,
+        lab_result_id: str,
+        results: List[Dict[str, Any]],
+        interpretation: Optional[str] = None,
+        notes: Optional[str] = None,
+        is_critical: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Submit measured values for a lab result."""
+        body: Dict[str, Any] = {"results": results}
+        if interpretation is not None:
+            body["interpretation"] = interpretation
+        if notes is not None:
+            body["notes"] = notes
+        if is_critical is not None:
+            body["isCritical"] = is_critical
+        return self._request_payload("PUT", f"/lab-results/{lab_result_id}/results", json=body)
+
+    def acknowledge(self, lab_result_id: str, notes: Optional[str] = None) -> Dict[str, Any]:
+        """Acknowledge a critical lab result."""
+        body = {"notes": notes} if notes is not None else {}
+        return self._request_payload("POST", f"/lab-results/{lab_result_id}/acknowledge", json=body)
+
+    def review(self, lab_result_id: str, notes: Optional[str] = None) -> Dict[str, Any]:
+        """Mark a lab result as reviewed."""
+        body = {"notes": notes} if notes is not None else {}
+        return self._request_payload("POST", f"/lab-results/{lab_result_id}/review", json=body)
+
+
+class DocumentsResource(_BaseResource):
+    """Access to the ``/documents`` endpoints."""
+
+    def list(
+        self,
+        patient_id: Optional[str] = None,
+        encounter_id: Optional[str] = None,
+        category: Optional[str] = None,
+        page: int = 1,
+        limit: int = 20,
+    ) -> Dict[str, Any]:
+        """List stored documents (paginated, filterable)."""
+        params: Dict[str, Any] = {"page": page, "limit": limit}
+        if patient_id is not None:
+            params["patientId"] = patient_id
+        if encounter_id is not None:
+            params["encounterId"] = encounter_id
+        if category is not None:
+            params["category"] = category
+        return self._request("GET", "/documents", params=params)
+
+    def get(self, document_id: str) -> Dict[str, Any]:
+        """Fetch document metadata by ID."""
+        return self._request_payload("GET", f"/documents/{document_id}")
+
+    def get_download_info(self, document_id: str) -> Dict[str, Any]:
+        """Fetch signed download information for a document."""
+        return self._request_payload("GET", f"/documents/{document_id}/download")
+
+    def list_versions(self, document_id: str) -> Dict[str, Any]:
+        """List historical versions of a document."""
+        return self._request("GET", f"/documents/{document_id}/versions")
+
+    def update(self, document_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Update document metadata."""
+        return self._request_payload("PATCH", f"/documents/{document_id}", json=updates)
+
+    def delete(self, document_id: str) -> Dict[str, Any]:
+        """Delete a document."""
+        return self._request("DELETE", f"/documents/{document_id}")
+
+
+class WebhooksResource(_BaseResource):
+    """Access to the ``/webhooks`` endpoints."""
+
+    def create(
+        self,
+        url: str,
+        events: List[str],
+        description: Optional[str] = None,
+        secret: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Register an outbound webhook subscription."""
+        body: Dict[str, Any] = {"url": url, "events": events}
+        if description is not None:
+            body["description"] = description
+        if secret is not None:
+            body["secret"] = secret
+        return self._request_payload("POST", "/webhooks", json=body)
+
+    def list(self) -> Dict[str, Any]:
+        """List registered webhooks."""
+        return self._request("GET", "/webhooks")
+
+    def list_events(self) -> Dict[str, Any]:
+        """List supported webhook event names."""
+        return self._request("GET", "/webhooks/events")
+
+    def get(self, webhook_id: str) -> Dict[str, Any]:
+        """Fetch a single webhook subscription by ID."""
+        return self._request_payload("GET", f"/webhooks/{webhook_id}")
+
+    def update(self, webhook_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Update a webhook subscription."""
+        return self._request_payload("PATCH", f"/webhooks/{webhook_id}", json=updates)
+
+    def delete(self, webhook_id: str) -> Dict[str, Any]:
+        """Delete a webhook subscription."""
+        return self._request("DELETE", f"/webhooks/{webhook_id}")
+
+    def list_deliveries(
+        self,
+        webhook_id: str,
+        page: int = 1,
+        limit: int = 20,
+        success: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """List delivery attempts for a webhook."""
+        params: Dict[str, Any] = {"page": page, "limit": limit}
+        if success is not None:
+            params["success"] = str(success).lower()
+        return self._request("GET", f"/webhooks/{webhook_id}/deliveries", params=params)
+
+
 class HealthWatchersClient:
     """Main entry point for the Health Watchers Python SDK.
 
@@ -365,6 +622,10 @@ class HealthWatchersClient:
         self.patients = PatientsResource(self)
         self.appointments = AppointmentsResource(self)
         self.payments = PaymentsResource(self)
+        self.encounters = EncountersResource(self)
+        self.lab_results = LabResultsResource(self)
+        self.documents = DocumentsResource(self)
+        self.webhooks = WebhooksResource(self)
 
     # -- auth -----------------------------------------------------------
 

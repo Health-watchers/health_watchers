@@ -30,6 +30,7 @@ import { multisigRoutes } from './multisig.routes';
 import { claimableRoutes } from './claimable.routes';
 import { analyticsRoutes } from './analytics.routes';
 
+import { env } from '@api/config/env';
 const router = Router();
 router.use(authenticate);
 
@@ -124,7 +125,7 @@ router.get(
 
     try {
       const data = await stellarClient.getBalance(clinic.stellarPublicKey);
-      const domain = process.env.FEDERATION_DOMAIN || 'healthwatchers.com';
+      const domain = env.FEDERATION_DOMAIN || 'healthwatchers.com';
       return res.json({
         status: 'success',
         data: {

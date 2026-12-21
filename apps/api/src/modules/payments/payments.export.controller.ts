@@ -10,6 +10,7 @@ import { auditLog } from '@api/modules/audit/audit.service';
 import { StreamingCsvGenerator } from '@api/utils/streaming-csv';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 const STELLAR_EXPLORER: Record<string, string> = {
   testnet: 'https://stellar.expert/explorer/testnet/tx',
   mainnet: 'https://stellar.expert/explorer/public/tx',
@@ -25,7 +26,7 @@ const exportQuerySchema = z.object({
 
 type ExportQuery = z.infer<typeof exportQuerySchema>;
 
-const STELLAR_NETWORK = process.env.STELLAR_NETWORK ?? 'testnet';
+const STELLAR_NETWORK = env.STELLAR_NETWORK ?? 'testnet';
 const EXPLORER_BASE = STELLAR_EXPLORER[STELLAR_NETWORK] ?? STELLAR_EXPLORER.testnet;
 
 const HEADERS = [

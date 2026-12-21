@@ -57,7 +57,7 @@ export function createMeetingLink(options: CreateMeetingLinkOptions): CreatedMee
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const token = `${encoded}.${sign(encoded)}`;
-  const base = (options.baseUrl || process.env.WEB_URL || 'http://localhost:3000').replace(
+  const base = (options.baseUrl || env.WEB_URL || 'http://localhost:3000').replace(
     /\/$/,
     ''
   );

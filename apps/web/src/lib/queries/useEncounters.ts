@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
 import { fetchWithAuth } from '@/lib/auth';
 import { API_V1 } from '@/lib/api';
+import type { EncounterSchema } from '@health-watchers/api-client';
 
 export interface Diagnosis {
   code: string;
@@ -9,19 +10,9 @@ export interface Diagnosis {
   isPrimary?: boolean;
 }
 
-export interface Encounter {
-  id: string;
-  patientId: string;
-  patient?: { firstName: string; lastName: string; systemId?: string };
-  clinicId: string;
-  attendingDoctorId: string;
-  chiefComplaint: string;
-  status: 'open' | 'closed' | 'follow-up' | 'cancelled' | string;
-  notes?: string;
-  diagnosis?: Diagnosis[];
-  createdAt?: string;
-  updatedAt?: string;
-}
+// Encounter is now sourced from @health-watchers/api-client (generated from the OpenAPI spec).
+// The local alias below keeps existing imports across the codebase working without changes.
+export type Encounter = EncounterSchema;
 
 export interface EncountersPage {
   data: Encounter[];

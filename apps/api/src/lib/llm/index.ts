@@ -18,36 +18,36 @@ const DEFAULT_MODEL = 'gemini-2.0-flash';
 
 /** Resolve the configured model name. */
 export function getModelName(): string {
-  return process.env.LLM_MODEL?.trim() || DEFAULT_MODEL;
+  return env.LLM_MODEL?.trim() || DEFAULT_MODEL;
 }
 
 /** Request timeout in milliseconds. */
 function getTimeoutMs(): number {
-  const raw = Number(process.env.LLM_TIMEOUT_MS);
+  const raw = Number(env.LLM_TIMEOUT_MS);
   return Number.isFinite(raw) && raw > 0 ? raw : 30_000;
 }
 
 /** Maximum number of attempts (initial try + retries). */
 function getMaxAttempts(): number {
-  const raw = Number(process.env.LLM_MAX_ATTEMPTS);
+  const raw = Number(env.LLM_MAX_ATTEMPTS);
   return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 3;
 }
 
 /** Base backoff delay in milliseconds (exponential). */
 function getBaseBackoffMs(): number {
-  const raw = Number(process.env.LLM_BASE_BACKOFF_MS);
+  const raw = Number(env.LLM_BASE_BACKOFF_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 500;
 }
 
 /** Maximum output tokens per request. */
 function getMaxOutputTokens(): number {
-  const raw = Number(process.env.LLM_MAX_OUTPUT_TOKENS);
+  const raw = Number(env.LLM_MAX_OUTPUT_TOKENS);
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 2048;
 }
 
 /** Sampling temperature. */
 function getTemperature(): number {
-  const raw = Number(process.env.LLM_TEMPERATURE);
+  const raw = Number(env.LLM_TEMPERATURE);
   return Number.isFinite(raw) && raw >= 0 ? raw : 0.2;
 }
 
@@ -115,7 +115,7 @@ let cachedClient: GoogleGenerativeAI | null = null;
 let cachedApiKey: string | null = null;
 
 function getClient(): GoogleGenerativeAI {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  const apiKey = env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '';
   if (!apiKey) {
     throw new LlmError('AI_NOT_CONFIGURED', 'LLM provider API key is not configured');
   }
@@ -424,6 +424,7 @@ export type { LlmErrorCode } from './index';
  */
 import { getModelName, smokeTest } from './index';
 
+import { env } from '@api/config/env';
 async function main(): Promise<void> {
   const model = getModelName();
   // eslint-disable-next-line no-console

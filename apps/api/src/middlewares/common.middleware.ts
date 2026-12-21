@@ -21,7 +21,9 @@ import { Request, Response, NextFunction } from 'express';
 import { randomUUID } from 'crypto';
 import { Types } from 'mongoose';
 import { z, ZodSchema } from 'zod';
+import { setRequestQuery } from './mongo-sanitize.middleware';
 
+import { env } from '@api/config/env';
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -311,7 +313,7 @@ export function validateQuery<T>(schema: ZodSchema<T>) {
       });
       return;
     }
-    Object.assign(req.query, result.data as Record<string, string>);
+    setRequestQuery(req, { ...req.query, ...(result.data as Record<string, unknown>) });
     next();
   };
 }
@@ -382,7 +384,7 @@ export function requireAnyRole(roles: string[]) {
  * Usage:
  *   router.get('/data',
  *     conditionalMiddleware(
- *       () => process.env.NODE_ENV === 'production',
+ *       () => env.NODE_ENV === 'production',
  *       rateLimitMiddleware
  *     ),
  *     handler

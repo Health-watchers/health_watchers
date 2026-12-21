@@ -357,11 +357,9 @@ export class OfflineCacheService {
 }
 
 export function useAppointmentsWithCache() {
-  const queryClient = useQueryClient();
-
-  return useQuery(
-    ['appointments'],
-    async () => {
+  return useQuery({
+    queryKey: ['appointments'],
+    queryFn: async () => {
       try {
         const api = authService.getApiClient();
         const response = await api.get('/appointments');
@@ -372,17 +370,14 @@ export function useAppointmentsWithCache() {
         return OfflineCacheService.getCachedAppointments();
       }
     },
-    {
-      staleTime: 5 * 60 * 1000, // 5 minutes
-      cacheTime: 30 * 60 * 1000, // 30 minutes
-    }
-  );
+    staleTime: 5 * 60 * 1000, // 5 minutes
+  });
 }
 
 export function useEncountersWithCache() {
-  return useQuery(
-    ['encounters'],
-    async () => {
+  return useQuery({
+    queryKey: ['encounters'],
+    queryFn: async () => {
       try {
         const api = authService.getApiClient();
         const response = await api.get('/encounters');
@@ -392,11 +387,8 @@ export function useEncountersWithCache() {
         return OfflineCacheService.getCachedEncounters();
       }
     },
-    {
-      staleTime: 5 * 60 * 1000,
-      cacheTime: 30 * 60 * 1000,
-    }
-  );
+    staleTime: 5 * 60 * 1000,
+  });
 }
 
 /**

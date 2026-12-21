@@ -50,6 +50,8 @@ export function buildSignatureHeaders(
   };
 }
 
+const HEX_64_RE = /^[0-9a-f]{64}$/;
+
 function safeEqualHex(a: string, b: string): boolean {
   if (!SHA256_HEX_REGEX.test(a) || !SHA256_HEX_REGEX.test(b)) {
     return false;

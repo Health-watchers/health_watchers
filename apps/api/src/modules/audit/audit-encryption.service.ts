@@ -7,8 +7,9 @@
 import crypto from 'crypto';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 export class AuditEncryptionService {
-  private readonly encryptionKey = process.env.AUDIT_ENCRYPTION_KEY;
+  private readonly encryptionKey = env.AUDIT_ENCRYPTION_KEY;
   private readonly algorithm = 'aes-256-gcm';
 
   /**

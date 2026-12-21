@@ -1594,6 +1594,224 @@ export interface DexConversionResult {
 }
 
 /**
+ * Lifecycle states of a submitted DEX trade. A trade starts as PENDING once the
+ * transaction has been submitted to Horizon and is reconciled to a terminal
+ * state (CONFIRMED, FAILED or EXPIRED) by {@link reconcileDexTrade}.
+ */
+export type DexTradeStatus = 'PENDING' | 'CONFIRMED' | 'FAILED' | 'EXPIRED';
+
+export interface DexTradeState {
+  hash: string;
+  status: DexTradeStatus;
+  /** Populated for terminal failure states; never contains secrets or PHI. */
+  error?: string;
+  ledger?: number;
+  updatedAt: number;
+}
+
+export interface DexReconciliationOptions {
+  /** Maximum time to wait for a matching Horizon response (default 30s). */
+  timeoutMs?: number;
+  /** Initial backoff between polls (default 500ms). */
+  initialBackoffMs?: number;
+  /** Upper bound for the backoff interval (default 5s). */
+  maxBackoffMs?: number;
+  /** Injectable lookup used for tests; defaults to {@link lookupTransactionByHash}. */
+  lookup?: (hash: string) => Promise<HorizonTransactionLookup>;
+}
+
+export interface HorizonTransactionLookup {
+  found: boolean;
+  successful?: boolean;
+  ledger?: number;
+  /** True when Horizon returned a payload that could not be interpreted. */
+  malformed?: boolean;
+}
+
+const DEFAULT_RECONCILE_TIMEOUT_MS = 30_000;
+const DEFAULT_RECONCILE_INITIAL_BACKOFF_MS = 500;
+const DEFAULT_RECONCILE_MAX_BACKOFF_MS = 5_000;
+
+const TERMINAL_TRADE_STATUSES: ReadonlySet<DexTradeStatus> = new Set([
+  'CONFIRMED',
+  'FAILED',
+  'EXPIRED',
+]);
+
+/** In-memory trade state registry keyed by transaction hash. */
+const dexTradeStates = new Map<string, DexTradeState>();
+/** Per-trade in-flight reconciliation promises, used as an idempotency lock. */
+const dexTradeLocks = new Map<string, Promise<DexTradeState>>();
+
+/**
+ * Look up a transaction on Horizon by hash, normalising the response into a
+ * small, well-typed shape. A 404 is reported as `found: false`; any other
+ * error is rethrown so callers can decide how to handle transport failures.
+ */
+export async function lookupTransactionByHash(hash: string): Promise<HorizonTransactionLookup> {
+  const server = getHorizonServer();
+  try {
+    const tx = await withHorizonCall('transactions', { hash }, () =>
+      server.transactions().transaction(hash).call()
+    );
+    if (!tx || typeof tx !== 'object' || typeof (tx as any).successful !== 'boolean') {
+      return { found: true, malformed: true };
+    }
+    return {
+      found: true,
+      successful: (tx as any).successful,
+      ledger: (tx as any).ledger_attr ?? (tx as any).ledger,
+    };
+  } catch (error: any) {
+    if (error?.response?.status === 404) {
+      return { found: false };
+    }
+    throw error;
+  }
+}
+
+/** Read the current state of a tracked DEX trade, if any. */
+export function getDexTradeState(hash: string): DexTradeState | undefined {
+  const state = dexTradeStates.get(hash);
+  return state ? { ...state } : undefined;
+}
+
+/**
+ * Apply a state transition for a trade. Terminal states are immutable: once a
+ * trade is CONFIRMED, FAILED or EXPIRED, later (possibly out-of-order) updates
+ * are ignored so concurrent responses cannot regress it.
+ */
+export function transitionDexTradeState(
+  hash: string,
+  next: DexTradeStatus,
+  details: { error?: string; ledger?: number } = {}
+): DexTradeState {
+  const current = dexTradeStates.get(hash);
+  if (current && TERMINAL_TRADE_STATUSES.has(current.status)) {
+    return { ...current };
+  }
+  const updated: DexTradeState = {
+    hash,
+    status: next,
+    error: details.error,
+    ledger: details.ledger,
+    updatedAt: Date.now(),
+  };
+  dexTradeStates.set(hash, updated);
+  return { ...updated };
+}
+
+/**
+ * Mark a submitted trade as PENDING. If the trade already reached a terminal
+ * state (e.g. a duplicate submission callback) the existing state is kept.
+ */
+export function markDexTradePending(hash: string): DexTradeState {
+  const current = dexTradeStates.get(hash);
+  if (current && TERMINAL_TRADE_STATUSES.has(current.status)) {
+    return { ...current };
+  }
+  return transitionDexTradeState(hash, 'PENDING');
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Reconcile a submitted DEX trade against Horizon with a bounded timeout and
+ * exponential backoff. The trade is transitioned to CONFIRMED on a matching
+ * successful response, or to FAILED/EXPIRED on a failed transaction, timeout
+ * with no response, or malformed Horizon payload.
+ *
+ * Concurrent calls for the same hash share a single in-flight reconciliation
+ * (idempotency lock) so duplicate polls cannot race or regress the state.
+ */
+export function reconcileDexTrade(
+  hash: string,
+  options: DexReconciliationOptions = {}
+): Promise<DexTradeState> {
+  const existing = dexTradeLocks.get(hash);
+  if (existing) {
+    return existing;
+  }
+
+  const run = (async (): Promise<DexTradeState> => {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_RECONCILE_TIMEOUT_MS;
+    const maxBackoffMs = options.maxBackoffMs ?? DEFAULT_RECONCILE_MAX_BACKOFF_MS;
+    let backoffMs = options.initialBackoffMs ?? DEFAULT_RECONCILE_INITIAL_BACKOFF_MS;
+    const lookup = options.lookup ?? lookupTransactionByHash;
+    const deadline = Date.now() + timeoutMs;
+
+    markDexTradePending(hash);
+
+    while (Date.now() < deadline) {
+      try {
+        const result = await lookup(hash);
+
+        if (result.malformed) {
+          logger.warn(
+            { operation: 'reconcileDexTrade', hash, outcome: 'malformed' },
+            'Malformed Horizon payload while reconciling DEX trade'
+          );
+          return transitionDexTradeState(hash, 'FAILED', {
+            error: 'Malformed Horizon response for transaction',
+          });
+        }
+
+        if (result.found) {
+          if (result.successful) {
+            logger.info(
+              { operation: 'reconcileDexTrade', hash, ledger: result.ledger, outcome: 'confirmed' },
+              'DEX trade confirmed'
+            );
+            return transitionDexTradeState(hash, 'CONFIRMED', { ledger: result.ledger });
+          }
+          logger.warn(
+            { operation: 'reconcileDexTrade', hash, outcome: 'failed' },
+            'DEX trade transaction failed on-chain'
+          );
+          return transitionDexTradeState(hash, 'FAILED', {
+            error: 'Transaction failed on-chain',
+          });
+        }
+      } catch (error) {
+        // Transport errors are retried until the deadline; log without secrets.
+        logger.warn(
+          {
+            operation: 'reconcileDexTrade',
+            hash,
+            outcome: 'lookup_error',
+            error: toErrorContext(error),
+          },
+          'Horizon lookup failed while reconciling DEX trade'
+        );
+      }
+
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await sleep(Math.min(backoffMs, remaining));
+      backoffMs = Math.min(backoffMs * 2, maxBackoffMs);
+    }
+
+    logger.warn(
+      { operation: 'reconcileDexTrade', hash, outcome: 'expired', timeoutMs },
+      'DEX trade reconciliation timed out with no matching Horizon response'
+    );
+    return transitionDexTradeState(hash, 'EXPIRED', {
+      error: 'No matching Horizon response before reconciliation timeout',
+    });
+  })();
+
+  dexTradeLocks.set(hash, run);
+  run.finally(() => {
+    if (dexTradeLocks.get(hash) === run) {
+      dexTradeLocks.delete(hash);
+    }
+  });
+  return run;
+}
+
+/**
  * Discover available DEX conversion paths between two assets.
  * Thin wrapper over the DEX module so callers can preview rates before paying.
  */
@@ -1719,6 +1937,27 @@ export async function executeDexConversion(
 
     const durationMs = Date.now() - start;
     recordTransactionSuccess('executeDexConversion', durationMs, result.hash);
+
+    // Track the submitted trade and reconcile it against Horizon so it cannot
+    // remain permanently PENDING when no matching response is observed.
+    markDexTradePending(result.hash);
+    const tradeState = await reconcileDexTrade(result.hash);
+
+    if (tradeState.status !== 'CONFIRMED') {
+      const reason = tradeState.error ?? `Trade ended in ${tradeState.status} state`;
+      logger.error(
+        {
+          operation: 'executeDexConversion',
+          hash: result.hash,
+          status: tradeState.status,
+          outcome: 'failure',
+          durationMs: Date.now() - start,
+        },
+        'DEX conversion did not confirm'
+      );
+      throw new Error(`DEX conversion failed: ${reason}`);
+    }
+
     logger.info(
       {
         operation: 'executeDexConversion',

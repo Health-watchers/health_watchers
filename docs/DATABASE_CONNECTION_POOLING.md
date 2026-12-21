@@ -1,11 +1,5 @@
-# Database Connection Pooling
+# Database Connection Pooling (Moved)
 
-Use bounded pools per service to protect MongoDB during traffic spikes.
-
-Recommended defaults:
-
-- API services: `maxPoolSize=50`, `minPoolSize=5`
-- Worker services: `maxPoolSize=20`, `minPoolSize=2`
-- Timeout: `serverSelectionTimeoutMS=5000`
-
-Expose pool wait time and checkout failures as metrics.
+> **This document has been merged into [`docs/PERFORMANCE_OPTIMIZATION.md#database-connection-pooling`](./PERFORMANCE_OPTIMIZATION.md#database-connection-pooling).**
+>
+> Per [ADR-022](./adr/ADR-022-documentation-architecture.md), all performance optimization guides live in `PERFORMANCE_OPTIMIZATION.md`. Please update any bookmarks or links to point there.

@@ -1,6 +1,7 @@
 import Redis from 'ioredis';
 import logger from '../utils/logger';
 
+import { env } from '@api/config/env';
 // ── Metrics ───────────────────────────────────────────────────────────────────
 let hits = 0;
 let misses = 0;
@@ -31,7 +32,7 @@ let client: Redis | null = null;
 
 function getClient(): Redis | null {
   if (client) return client;
-  const url = process.env.REDIS_URL;
+  const url = env.REDIS_URL;
   if (!url) return null;
 
   client = new Redis(url, {

@@ -25,9 +25,10 @@ import { queryKeys } from '@/lib/queryKeys';
 import { fetchWithAuth } from '@/lib/auth';
 import { API_URL } from '@/lib/api';
 import { PaymentExportButton } from '@/components/payments/PaymentExportButton';
+import { webConfig } from '@/lib/config';
 
 const API = `${API_URL}/api/v1`;
-const NETWORK = process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? 'testnet';
+const NETWORK = webConfig.stellar.network;
 const POLL_INTERVAL_MS = 5000;
 
 function getPaymentsErrorMessage(

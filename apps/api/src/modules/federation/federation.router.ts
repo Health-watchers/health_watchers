@@ -1,12 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { ClinicModel } from '@api/modules/clinics/clinic.model';
 
+import { env } from '@api/config/env';
 const router = Router();
 
-const DOMAIN = process.env.FEDERATION_DOMAIN || 'healthwatchers.com';
-const STELLAR_NETWORK = process.env.STELLAR_NETWORK || 'testnet';
-const PLATFORM_PUBLIC_KEY = process.env.STELLAR_PLATFORM_PUBLIC_KEY || '';
-const API_URL = process.env.API_URL || 'http://localhost:3001';
+const DOMAIN = env.FEDERATION_DOMAIN || 'healthwatchers.com';
+const STELLAR_NETWORK = env.STELLAR_NETWORK || 'testnet';
+const PLATFORM_PUBLIC_KEY = env.STELLAR_PLATFORM_PUBLIC_KEY || '';
+const API_URL = env.API_URL || 'http://localhost:3001';
 
 const NETWORK_PASSPHRASE =
   STELLAR_NETWORK === 'mainnet'

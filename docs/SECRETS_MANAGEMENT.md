@@ -214,3 +214,29 @@ audit evidence, notify `#security-alerts`, post-mortem within 48 h.
 | `k8s/secrets-audit-policy.yaml` | Kubernetes audit policy for `secrets` |
 | `monitoring/alerts-secrets.yml` | Prometheus alert rules |
 | `.github/workflows/secrets-rotation-check.yml` | Scheduled rotation + validation gate |
+
+---
+
+## Kubernetes External Secrets Operator (ESO) Quick Reference
+
+*Merged from `k8s/SECRETS_MANAGEMENT.md`.*
+
+### Setup Checklist
+
+1. Create an AWS IAM role with IRSA and attach the least-privilege Secrets Manager read policy.
+2. Deploy External Secrets Operator (`k8s/external-secrets-enhanced.yaml`).
+3. Populate initial secrets in AWS Secrets Manager (`health-watchers/production/*`).
+4. Configure automated rotation schedules (DB credentials: 30 days, API keys: 60 days, JWT secrets: 90 days with 24h grace period, Stellar keys: 180 days or manual).
+
+### Troubleshooting Commands
+
+```bash
+# Check ExternalSecret sync status
+kubectl describe externalsecret health-watchers-secrets -n health-watchers
+
+# Inspect AWS Secrets Manager rotation metadata
+aws secretsmanager describe-secret --secret-id health-watchers/production
+
+# Inspect External Secrets Operator controller logs
+kubectl logs -n external-secrets-system -l app=external-secrets
+```
