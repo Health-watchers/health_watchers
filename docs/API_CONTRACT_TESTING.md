@@ -43,3 +43,32 @@ npm run test:contract:provider   # verify provider against broker pacts
 - Run provider verification locally before opening a PR.
 - CI re-verifies and blocks the merge via `can-i-deploy` if the contract is
   broken for any currently deployed consumer version.
+
+
+## OpenAPI contract snapshot review
+
+`scripts/api-contract/` is a dependency-free reviewer that compares two OpenAPI
+snapshots and summarizes what would break existing API consumers. It runs in the
+`API Breaking Change Detection` workflow (results appear in the job summary and in the
+`api-diff-reports` artifact) and locally:
+
+```bash
+# Compare the spec on main with your working copy
+git show origin/main:apps/api/docs/openapi.json > /tmp/openapi-base.json
+npm run api:contract:review -- --base /tmp/openapi-base.json --head apps/api/docs/openapi.json
+# --format json for machine output, --output <file> to write to disk,
+# --fail-on-breaking to exit 1 when breaking changes exist (2 on bad input)
+```
+
+Findings are classified by direction:
+
+| Severity     | Examples                                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Breaking** | removed path/operation/response, removed or retyped response property, new required request property or parameter, narrowed request enum, auth now required |
+| **Warning**  | deprecated operation, removed (now ignored) request property or parameter, format change, removed response enum                                             |
+| **Info**     | new paths, operations, responses, optional properties or parameters                                                                                         |
+
+The report only contains API shape metadata (paths, methods, property names); it never
+embeds example payloads, so it is safe to post on PRs. Breaking changes still require a
+changeset and an entry in `docs/API_MIGRATION_GUIDE.md`. Tests:
+`node --test scripts/api-contract/__tests__/`.
