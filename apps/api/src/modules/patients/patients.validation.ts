@@ -91,5 +91,32 @@ export const patientSearchQuerySchema = patientQuerySchema.extend({
     .refine((v) => !v || !isNaN(Date.parse(v)), { message: 'Invalid registeredBefore date' }),
 });
 
+const noMixedPagination = (q: {
+  cursor?: string | undefined;
+  page?: number | undefined;
+  offset?: number | undefined;
+}): boolean => !(q.cursor !== undefined && (q.page !== undefined || q.offset !== undefined));
+
+export const patientQuerySchema = patientQueryBaseSchema.refine(noMixedPagination, {
+  message: 'Cannot combine cursor with page or offset pagination parameters',
+});
+
+export const patientSearchQuerySchema = patientQueryBaseSchema
+  .extend({
+    minAge: z.coerce.number().int().min(0).max(150).optional(),
+    maxAge: z.coerce.number().int().min(0).max(150).optional(),
+    registeredAfter: z
+      .string()
+      .optional()
+      .refine((v) => !v || !isNaN(Date.parse(v)), { message: 'Invalid date' }),
+    registeredBefore: z
+      .string()
+      .optional()
+      .refine((v) => !v || !isNaN(Date.parse(v)), { message: 'Invalid date' }),
+  })
+  .refine(noMixedPagination, {
+    message: 'Cannot combine cursor with page or offset pagination parameters',
+  });
+
 export type CreatePatientDto = z.infer<typeof createPatientSchema>;
 export type UpdatePatientDto = z.infer<typeof updatePatientSchema>;
