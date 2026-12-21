@@ -35,7 +35,14 @@ public final class WebhookVerifier {
    * @return true if {@code signature} is a valid HMAC-SHA256 of {@code payload} under {@code secret}
    */
   public static boolean verifySignature(String secret, String payload, String signature) {
-    if (secret == null || payload == null || signature == null) {
+    // Empty secrets/payloads/signatures never verify (matches the JavaScript and Python SDKs;
+    // see sdks/webhook-vectors). An empty key would also make SecretKeySpec throw.
+    if (secret == null
+        || payload == null
+        || signature == null
+        || secret.isEmpty()
+        || payload.isEmpty()
+        || signature.isEmpty()) {
       return false;
     }
     String expectedHex = computeHexHmacSha256(secret, payload);

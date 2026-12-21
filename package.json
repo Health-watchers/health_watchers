@@ -32,7 +32,7 @@
     "docs:diagrams": "mkdir -p docs/diagrams/export && for f in docs/diagrams/*.mmd; do npx --yes @mermaid-js/mermaid-cli -i \"$f\" -o \"docs/diagrams/export/$(basename \"$f\" .mmd).svg\"; done",
     "fixtures:generate": "node scripts/fixtures/generate.js",
     "api:contract:review": "node scripts/api-contract/review.js",
-    "test:tooling": "node --test scripts/api-contract/__tests__/ scripts/fixtures/__tests__/ scripts/terraform-policy/__tests__/ sdks/webhook-vectors/__tests__/",
+    "test:tooling": "node --test scripts/api-contract/__tests__/diff.test.js scripts/fixtures/__tests__/fixtures.test.js scripts/terraform-policy/__tests__/policy.test.js sdks/webhook-vectors/__tests__/vectors.test.js",
     "audit:secrets": "ts-node scripts/audit-secrets.ts",
     "audit:secrets:staged": "ts-node scripts/audit-secrets.ts -- --mode=staged",
     "audit:secrets:full": "ts-node scripts/audit-secrets.ts -- --mode=full",

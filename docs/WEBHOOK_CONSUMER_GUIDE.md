@@ -274,6 +274,13 @@ Treat unknown fields as additive: new fields may appear in `data` without notice
 
 ## Verifying signatures
 
+> **Official SDKs.** The JavaScript, Python and Java SDKs verify the legacy
+> `X-Webhook-Signature` header (bare lowercase-hex HMAC-SHA256 of the raw body) and share one
+> set of test vectors, [`sdks/webhook-vectors/vectors.json`](../sdks/webhook-vectors/README.md).
+> All three reject empty secrets or bodies and any signature that is not exactly 64 lowercase
+> hex characters, and none of them throws on malformed input. Use the vectors to test your own
+> verifier too.
+
 The current scheme (`X-Webhook-Signature-256`):
 
 ```

@@ -58,11 +58,17 @@ def verify_webhook_signature(secret: str, payload: str, signature: str) -> bool:
 
     Returns:
         ``True`` if the signature matches the expected HMAC, ``False``
-        otherwise (including if ``signature`` is malformed).
+        otherwise. Empty secrets/payloads, non-string input and signatures that are
+        not exactly the lowercase hex digest are rejected, identically to the
+        JavaScript and Java SDKs (see ``sdks/webhook-vectors``).
     """
+    if not isinstance(secret, str) or not isinstance(payload, str):
+        return False
+    if not isinstance(signature, str) or not secret or not payload or not signature:
+        return False
     expected = compute_webhook_signature(secret, payload)
     try:
         return hmac.compare_digest(expected, signature)
     except TypeError:
-        # signature wasn't a str (e.g. None) -- treat as invalid rather than raising.
+        # compare_digest rejects non-ASCII str input -- that can never be a valid hex digest.
         return False
