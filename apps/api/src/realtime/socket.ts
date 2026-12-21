@@ -11,6 +11,7 @@ import { CollaborationHandler } from './collaboration.handler';
 import { PresenceHandler } from './presence.handler';
 import logger from '../utils/logger';
 
+import { env } from '@api/config/env';
 let io: SocketIOServer | null = null;
 let pubClient: IORedis | null = null;
 let subClient: IORedis | null = null;

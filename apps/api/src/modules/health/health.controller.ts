@@ -13,6 +13,7 @@ import {
 import { currentTraceId } from '../../utils/tracer';
 import { getRequestId } from '../../utils/request-id';
 
+import { env, APP_PACKAGE_VERSION } from '@api/config/env';
 const router = Router();
 
 /**
@@ -122,8 +123,8 @@ router.get('/ready', async (req: Request, res: Response) => {
   const response = {
     status: isReady ? 'ready' : 'unhealthy',
     checks,
-    version: process.env.npm_package_version || '1.0.0',
-    environment: process.env.NODE_ENV || 'development',
+    version: APP_PACKAGE_VERSION || '1.0.0',
+    environment: env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),
   };
 
@@ -180,7 +181,7 @@ router.get('/', (_req: Request, res: Response) => {
   res.status(200).json({
     status: 'ok',
     service: 'health-watchers-api',
-    version: process.env.npm_package_version || '1.0.0',
+    version: APP_PACKAGE_VERSION || '1.0.0',
     uptime: Math.floor(process.uptime()),
     endpoints: [
       '/health/live',
@@ -205,15 +206,15 @@ router.get('/', (_req: Request, res: Response) => {
  * GET /health/tracing - OpenTelemetry configuration status
  */
 router.get('/tracing', (_req: Request, res: Response) => {
-  const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? null;
+  const otlpEndpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT ?? null;
   const samplingRate = parseFloat(
-    process.env.OTEL_SAMPLING_RATE ?? (process.env.NODE_ENV !== 'production' ? '1.0' : '0.1')
+    env.OTEL_SAMPLING_RATE ?? (env.NODE_ENV !== 'production' ? '1.0' : '0.1')
   );
 
   res.status(200).json({
     status: 'active',
     serviceName: 'health-watchers-api',
-    exporter: otlpEndpoint ? 'otlp' : process.env.NODE_ENV !== 'production' ? 'console' : 'none',
+    exporter: otlpEndpoint ? 'otlp' : env.NODE_ENV !== 'production' ? 'console' : 'none',
     otlpEndpoint,
     samplingRate,
     autoInstrumentation: ['express', 'mongodb', 'http'],

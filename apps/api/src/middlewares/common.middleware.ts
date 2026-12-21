@@ -23,6 +23,7 @@ import { Types } from 'mongoose';
 import { z, ZodSchema } from 'zod';
 import { setRequestQuery } from './mongo-sanitize.middleware';
 
+import { env } from '@api/config/env';
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -383,7 +384,7 @@ export function requireAnyRole(roles: string[]) {
  * Usage:
  *   router.get('/data',
  *     conditionalMiddleware(
- *       () => process.env.NODE_ENV === 'production',
+ *       () => env.NODE_ENV === 'production',
  *       rateLimitMiddleware
  *     ),
  *     handler

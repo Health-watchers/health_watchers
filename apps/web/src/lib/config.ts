@@ -32,6 +32,8 @@ if (process.env.NODE_ENV === 'production' && !rawApiUrl) {
 const normalizedApiUrl = rawApiUrl.replace(/\/+$/, '');
 
 // ── Public config (safe in Client & Server Components) ────────────────────────
+export { webPublicEnvSchema, webServerEnvSchema } from './env.schema';
+export type { WebPublicEnv, WebServerEnv } from './env.schema';
 
 const publicConfig = {
   /** Base URL of the API service (e.g. https://api.healthwatchers.com) */

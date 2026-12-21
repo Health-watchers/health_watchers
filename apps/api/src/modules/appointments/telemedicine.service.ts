@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import logger from '../../utils/logger';
 
+import { env } from '@api/config/env';
 export interface VideoRoomConfig {
   roomId: string;
   roomUrl: string;
@@ -25,7 +26,7 @@ export interface VideoSessionMetadata {
 const DAILY_API_BASE = 'https://api.daily.co/v1';
 
 function getDailyApiKey(): string {
-  const apiKey = process.env.DAILY_API_KEY;
+  const apiKey = env.DAILY_API_KEY;
   if (!apiKey) {
     throw new Error('DAILY_API_KEY is not configured');
   }

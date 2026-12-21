@@ -159,6 +159,8 @@ export interface JobRegistryOptions {
   connection?: IORedis;
 }
 
+import { getRawEnvRecord } from '@api/config/env';
+
 export class JobRegistry {
   private readonly definitions = new Map<string, JobDefinition>();
   private queue: Queue | null = null;
@@ -170,7 +172,7 @@ export class JobRegistry {
   constructor(private readonly options: JobRegistryOptions = {}) {}
 
   private get env(): NodeJS.ProcessEnv {
-    return this.options.env ?? process.env;
+    return this.options.env ?? getRawEnvRecord();
   }
 
   register(def: JobDefinition): this {

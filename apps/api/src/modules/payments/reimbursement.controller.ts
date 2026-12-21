@@ -10,13 +10,14 @@ import {
 } from './services/reimbursement.service';
 import logger from '../../utils/logger';
 
+import { env } from '@api/config/env';
 const router = Router();
 
 // POST /api/v1/webhooks/insurance-reimbursement - Insurance webhook
 router.post('/insurance-reimbursement', async (req: Request, res: Response) => {
   try {
     const signature = req.headers['x-insurance-signature'] as string;
-    const secret = process.env.INSURANCE_WEBHOOK_SECRET;
+    const secret = env.INSURANCE_WEBHOOK_SECRET;
 
     if (!signature || !secret) {
       return res

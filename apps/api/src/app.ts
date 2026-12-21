@@ -57,6 +57,7 @@ import { migrationManager } from './services/migration-manager.service';
 import { config as appConfig } from './config/config.service';
 import { createRequestLoggerMiddleware } from './middlewares/request-logger.middleware';
 
+import { env } from '@api/config/env';
 const app = express();
 // Preserve Express 4 extended (qs) query-string parsing semantics on Express 5
 // so nested filter/array query parameters continue to parse consistently.
@@ -65,23 +66,23 @@ const server = createServer(app);
 // Port comes from the validated API_PORT (default 3001) via config.service.
 // PORT is honoured only as a documented override for PaaS hosts (Heroku, Render, etc.)
 // that inject their own port and expect the process to bind to it.
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : appConfig.api.port;
+const PORT = env.PORT ? parseInt(env.PORT, 10) : appConfig.api.port;
 
 // Trust the first proxy hop (NGINX/load-balancer) so req.ip reflects the real client IP.
 // Without this, every request appears to come from the proxy IP and rate limiting breaks.
 // Set TRUST_PROXY=false to disable (direct connections only), or to a hop count > 1.
-if (process.env.TRUST_PROXY !== undefined) {
+if (env.TRUST_PROXY !== undefined) {
   app.set(
     'trust proxy',
-    process.env.TRUST_PROXY === 'false' ? false : Number(process.env.TRUST_PROXY)
+    env.TRUST_PROXY === 'false' ? false : Number(env.TRUST_PROXY)
   );
-} else if (process.env.NODE_ENV === 'production') {
+} else if (env.NODE_ENV === 'production') {
   app.set('trust proxy', 1);
 }
 
 // Standard body size limit — configurable via MAX_REQUEST_BODY_SIZE (default 16kb per issue #1800)
 // Per-route overrides for large clinical payloads are applied in each module's router.
-const standardLimit = process.env.MAX_REQUEST_BODY_SIZE ?? '16kb';
+const standardLimit = env.MAX_REQUEST_BODY_SIZE ?? '16kb';
 
 // ── Security & performance ────────────────────────────────────────────────────
 app.use(
@@ -124,7 +125,7 @@ app.options('/{*splat}', cors(corsOptions));
 // #1678 — standardised JSON log format. Every log line carries the mandatory
 // fields timestamp, level, service, requestId and message (emitted by the
 // shared logger), and request-scoped entries additionally carry clinicId/userId.
-const isProd = process.env.NODE_ENV === 'production';
+const isProd = env.NODE_ENV === 'production';
 app.use(
   pinoHttp({
     logger,

@@ -13,6 +13,7 @@ import { getAllScopes, SCOPE_DESCRIPTIONS } from './constants/scopes';
 import { AuditService } from '../audit/audit.service';
 import logger from '@api/utils/logger';
 
+import { env as appEnv } from '@api/config/env';
 const sha256 = (val: string) => crypto.createHash('sha256').update(val).digest('hex');
 
 const generateRawKey = (environment: ApiKeyEnvironment = 'live') => {
@@ -21,7 +22,7 @@ const generateRawKey = (environment: ApiKeyEnvironment = 'live') => {
   return { rawKey: `hw_${body}`, prefix: `hw_${body.slice(0, 8)}` };
 };
 
-const isDev = process.env.NODE_ENV !== 'production';
+const isDev = appEnv.NODE_ENV !== 'production';
 
 /**
  * Log the real error server-side and respond with a generic message in production —
