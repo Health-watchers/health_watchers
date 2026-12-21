@@ -584,6 +584,44 @@
             "type": "string"
           }
         }
+      },
+      "DocumentVersion": {
+        "type": "object",
+        "required": ["id", "documentId", "versionNumber", "createdAt"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "integer",
+            "description": "Monotonically increasing version number within the document.",
+            "example": 3
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer"
+          },
+          "changeNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "uploadedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "headers": {
@@ -4243,6 +4281,105 @@
         }
       }
     },
+    "/documents/{documentId}/versions": {
+      "post": {
+        "summary": "Upload a new version of a clinical document",
+        "description": "Creates a new immutable version for the given clinical document. Supports the `Idempotency-Key` header: retries with the same key and identical request body return the original response (HTTP 200) instead of creating a duplicate version. Reusing a key with a different request body returns HTTP 409. Keys are scoped to the authenticated clinic and expire after 24 hours.",
+        "tags": ["Documents"],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Document version file to upload."
+                  },
+                  "changeNote": {
+                    "type": "string",
+                    "description": "Optional note describing the change in this version."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Document version created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersion"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Duplicate request replayed from the idempotency store; the original version is returned and no new version is created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing file or malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Document not found in the caller's clinic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key was already used with a different request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/patients/{id}/export": {
       "get": {
         "summary": "Export a patient's complete health record (HIPAA Right of Access)",
@@ -4286,6 +4423,10 @@
     {
       "name": "Encounters",
       "description": "Clinical encounters and their attachments."
+    },
+    {
+      "name": "Documents",
+      "description": "Clinical documents and their immutable versions. Version uploads accept an `Idempotency-Key` header; retries with the same key return the original version."
     },
     {
       "name": "Appointments",

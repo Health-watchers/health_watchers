@@ -61,7 +61,89 @@ function serializeError(err: unknown): Record<string, unknown> {
 
 interface MongoServerError extends Error {
   code?: number;
+  codeName?: string;
   keyValue?: Record<string, unknown>;
+}
+
+// MongoDB replica-set failover / transient topology error codes and names.
+const TRANSIENT_MONGO_CODES = new Set<number>([
+  6, // HostUnreachable
+  7, // HostNotFound
+  89, // NetworkTimeout
+  91, // ShutdownInProgress
+  189, // PrimarySteppedDown
+  262, // ExceededTimeLimit
+  9001, // SocketException
+  10107, // NotWritablePrimary
+  11600, // InterruptedAtShutdown
+  11602, // InterruptedDueToReplStateChange
+  13435, // NotPrimaryNoSecondaryOk
+  13436, // NotPrimaryOrSecondary
+]);
+
+const TRANSIENT_MONGO_NAMES = new Set<string>([
+  'MongoNetworkError',
+  'MongoNetworkTimeoutError',
+  'MongoServerSelectionError',
+  'MongoNotConnectedError',
+  'MongoTopologyClosedError',
+  'MongoPoolClearedError',
+  'NotWritablePrimary',
+  'NotPrimaryNoSecondaryOk',
+  'NotPrimaryOrSecondary',
+  'PrimarySteppedDown',
+  'InterruptedDueToReplStateChange',
+  'InterruptedAtShutdown',
+  'ShutdownInProgress',
+  'HostUnreachable',
+  'HostNotFound',
+  'NetworkTimeout',
+  'SocketException',
+]);
+
+const TRANSIENT_MONGO_MESSAGE_PATTERN =
+  /(not\s*writable\s*primary|not\s*master|primary\s*stepped\s*down|interrupted\s*due\s*to\s*repl\s*state\s*change|server\s*selection\s*timed\s*out|topology\s*was\s*destroyed|connection\s*pool\s*cleared|socket\s*exception|network\s*timeout)/i;
+
+const RETRY_AFTER_SECONDS = 5;
+
+const TRANSIENT_DB_MESSAGE =
+  'The database is temporarily unavailable. Please retry your request shortly.';
+
+/**
+ * Detect transient MongoDB replica-set failover / topology errors that should be
+ * surfaced as a retryable 503 rather than a 500.
+ */
+export function isTransientMongoError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+
+  const candidate = err as MongoServerError & { errorLabels?: unknown };
+
+  if (typeof candidate.code === 'number' && TRANSIENT_MONGO_CODES.has(candidate.code)) {
+    return true;
+  }
+
+  if (typeof candidate.codeName === 'string' && TRANSIENT_MONGO_NAMES.has(candidate.codeName)) {
+    return true;
+  }
+
+  if (typeof candidate.name === 'string' && TRANSIENT_MONGO_NAMES.has(candidate.name)) {
+    return true;
+  }
+
+  if (
+    Array.isArray(candidate.errorLabels) &&
+    candidate.errorLabels.some(
+      (label) => label === 'RetryableWriteError' || label === 'TransientTransactionError'
+    )
+  ) {
+    return true;
+  }
+
+  if (typeof candidate.message === 'string' && TRANSIENT_MONGO_MESSAGE_PATTERN.test(candidate.message)) {
+    return true;
+  }
+
+  return false;
 }
 
 export interface ErrorMetrics {
@@ -249,6 +331,37 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
       ApiErrorCode.CONFLICT,
       `A record with this ${field} already exists. Please use a unique value.`,
       { requestId: req.requestId, details: { field } }
+    );
+    return;
+  }
+
+  // Transient MongoDB replica-set failover / topology errors → 503
+  if (isTransientMongoError(err)) {
+    trackError('medium', 'database_unavailable');
+    errorAnalytics.recordError(
+      'SERVICE_UNAVAILABLE',
+      ErrorCategory.INTERNAL,
+      'medium',
+      req.user?.userId
+    );
+    // Log only non-sensitive identifiers — never connection strings or PHI.
+    logger.warn(
+      {
+        ...ctx,
+        mongoCode: mongoErr?.code,
+        mongoCodeName: mongoErr?.codeName,
+        errorName: err instanceof Error ? err.name : undefined,
+      },
+      'Transient MongoDB failover error'
+    );
+    res.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
+    sendApiError(
+      res,
+      503,
+      'service_unavailable',
+      ApiErrorCode.SERVICE_UNAVAILABLE,
+      TRANSIENT_DB_MESSAGE,
+      { requestId: req.requestId }
     );
     return;
   }

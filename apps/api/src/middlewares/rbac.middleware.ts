@@ -14,6 +14,27 @@ export const Roles = {
   MEDICAL_DIRECTOR: 'MEDICAL_DIRECTOR' as AppRole,
 };
 
+/**
+ * Resolves the effective role for an authorization decision.
+ *
+ * Routes that re-validate the caller's role/clinic state mid-request (e.g. the
+ * prescription refill route) can attach the freshly loaded state to
+ * `req.validatedAuth`. When present, that state takes precedence over the
+ * `req.user` snapshot captured at authentication time, so a role downgrade or
+ * clinic reassignment that happened during the active request is honored.
+ */
+export const resolveEffectiveRole = (req: Request): AppRole | undefined => {
+  const validated = (req as Request & {
+    validatedAuth?: { role?: AppRole; clinicId?: string | null };
+  }).validatedAuth;
+
+  if (validated && validated.role) {
+    return validated.role;
+  }
+
+  return req.user?.role;
+};
+
 export const authorize = (allowedRoles: AppRole[]) => {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
