@@ -15,6 +15,7 @@ import {
   pharmacyExportToCsv,
 } from '@/lib/medications/pharmacy';
 import { getSampleMedications, getSamplePatient } from '@/lib/medications/sampleData';
+import { shouldApplyMedicationsResult } from '@/lib/medications/format';
 import type { Medication } from '@/lib/medications/types';
 
 const OKAFOR_MEDICATIONS = getSampleMedications('p-1001');
@@ -258,5 +259,21 @@ describe('pharmacy export (#1314)', () => {
   it('builds a file name containing the patient and the date', () => {
     const name = pharmacyExportFilename(patient, new Date('2026-09-24T00:00:00.000Z'));
     expect(name).toBe('pharmacy-export-ada-okafor-2026-09-24.csv');
+  });
+});
+
+describe('medications query resync (#2075)', () => {
+  it('applies a result the first time it is seen for a patient', () => {
+    expect(shouldApplyMedicationsResult(null, 'p-1001')).toBe(true);
+  });
+
+  it('applies a result when the patient changed', () => {
+    expect(shouldApplyMedicationsResult('p-1001', 'p-1002')).toBe(true);
+  });
+
+  it('ignores a background refetch of the same patient, preserving local edits', () => {
+    // A just-added medication's interaction badge must not disappear just
+    // because window focus (or a retry) re-resolved the same query.
+    expect(shouldApplyMedicationsResult('p-1001', 'p-1001')).toBe(false);
   });
 });

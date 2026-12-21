@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { fetchWithAuth } from '@/lib/auth';
@@ -26,6 +27,7 @@ interface DisputeModalProps {
  * Extracted from PaymentTable to keep dispute state and submission isolated.
  */
 export function DisputeModal({ open, onClose, payment, disputesUrl }: DisputeModalProps) {
+  const queryClient = useQueryClient();
   const [reason, setReason] = useState<DisputeReason>('service_not_rendered');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -59,6 +61,10 @@ export function DisputeModal({ open, onClose, payment, disputesUrl }: DisputeMod
       }
 
       setMessage('Dispute filed successfully.');
+      // Reflect the new dispute anywhere the disputes list is already
+      // cached (e.g. the staff disputes queue) without waiting for its own
+      // background refetch.
+      queryClient.invalidateQueries({ queryKey: ['disputes'] });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to file dispute');
     } finally {
