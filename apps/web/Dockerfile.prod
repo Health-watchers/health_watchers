@@ -10,6 +10,9 @@ COPY packages/anonymize/package.json ./packages/anonymize/
 COPY packages/config/package.json ./packages/config/
 COPY packages/types/package.json ./packages/types/
 COPY apps/web/package*.json ./apps/web/
+COPY packages/anonymize/package*.json ./packages/anonymize/
+COPY packages/config/package*.json ./packages/config/
+COPY packages/types/package*.json ./packages/types/
 COPY tsconfig.base.json ./
 COPY turbo.json ./
 

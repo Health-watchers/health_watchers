@@ -16,7 +16,7 @@ import {
   compressionMetricsEndpoint,
 } from './middlewares/compression.middleware';
 import pinoHttp from 'pino-http';
-import mongoSanitize from 'express-mongo-sanitize';
+import { createMongoSanitizeMiddleware } from './middlewares/mongo-sanitize.middleware';
 import { healthRoutes } from './modules/health/health.controller';
 import { backupHealthRoutes } from './modules/health/backup-health.controller';
 import { readyRoutes } from './modules/health/ready.controller';
@@ -58,6 +58,9 @@ import { config as appConfig } from './config/config.service';
 import { createRequestLoggerMiddleware } from './middlewares/request-logger.middleware';
 
 const app = express();
+// Preserve Express 4 extended (qs) query-string parsing semantics on Express 5
+// so nested filter/array query parameters continue to parse consistently.
+app.set('query parser', 'extended');
 const server = createServer(app);
 // Port comes from the validated API_PORT (default 3001) via config.service.
 // PORT is honoured only as a documented override for PaaS hosts (Heroku, Render, etc.)
@@ -115,7 +118,7 @@ const corsOptions: CorsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.options('*', cors(corsOptions));
+app.options('/{*splat}', cors(corsOptions));
 
 // ── HTTP request logging with correlation ID ──────────────────────────────────
 // #1678 — standardised JSON log format. Every log line carries the mandatory
@@ -178,7 +181,7 @@ app.use(
   })
 );
 app.use(express.urlencoded({ extended: true, limit: standardLimit }));
-app.use(mongoSanitize({ replaceWith: '_' }));
+app.use(createMongoSanitizeMiddleware({ replaceWith: '_' }));
 app.use(requestAuditMiddleware);
 app.use(mutationAuditMiddleware);
 app.use(csrfMiddleware);
@@ -198,9 +201,10 @@ app.use((req, res, next) => {
     if (MULTIPART_BYPASS.some((pattern) => pattern.test(req.path))) return next();
     if (req.path.startsWith('/api/v1/csp-report')) return next();
     if (!req.is('application/json') && !req.is('application/x-www-form-urlencoded')) {
-      return res
+      res
         .status(415)
         .json({ error: 'UnsupportedMediaType', message: 'Content-Type must be application/json' });
+      return;
     }
   }
   next();
@@ -273,15 +277,15 @@ setupSwagger(app);
 
 // ── 404 & global error handler ────────────────────────────────────────────────
 // #1794 — standard error envelope: { error: { code, message, details?, requestId } }
-app.use('*', (req, res) =>
+app.use('/{*splat}', (req, res) => {
   res.status(404).json({
     error: {
       code: 'NOT_FOUND',
       message: 'Route not found',
       requestId: req.requestId ?? req.headers['x-request-id'] ?? null,
     },
-  })
-);
+  });
+});
 
 // ── 413 Request Entity Too Large ──────────────────────────────────────────────
 // express.json() calls next(err) with err.type === 'entity.too.large' when the
@@ -289,7 +293,7 @@ app.use('*', (req, res) =>
 // the web UI can show a human-readable message rather than an empty response.
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   if (err.type === 'entity.too.large' || err.status === 413) {
-    return res.status(413).json({
+    res.status(413).json({
       error: 'PayloadTooLarge',
       code: 'PAYLOAD_TOO_LARGE',
       message:
@@ -298,8 +302,9 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
         'contact support to request a higher limit for this endpoint.',
       requestId: (req as any).requestId,
     });
+    return;
   }
-  return next(err);
+  next(err);
 });
 app.use(errorHandler);
 
