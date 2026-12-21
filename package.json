@@ -30,6 +30,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "docs:diagrams": "mkdir -p docs/diagrams/export && for f in docs/diagrams/*.mmd; do npx --yes @mermaid-js/mermaid-cli -i \"$f\" -o \"docs/diagrams/export/$(basename \"$f\" .mmd).svg\"; done",
+    "fixtures:generate": "node scripts/fixtures/generate.js",
     "api:contract:review": "node scripts/api-contract/review.js",
     "test:tooling": "node --test scripts/api-contract/__tests__/ scripts/fixtures/__tests__/ scripts/terraform-policy/__tests__/ sdks/webhook-vectors/__tests__/",
     "audit:secrets": "ts-node scripts/audit-secrets.ts",
