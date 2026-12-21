@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { Error as MongooseError, Types } from 'mongoose';
 import { ApiErrorCode } from '@health-watchers/types';
+import { sendApiError } from '@api/utils/api-response';
 import logger from '@api/utils/logger';
 import { PatientModel } from './models/patient.model';
 import { PatientCounterModel } from './models/patient-counter.model';
@@ -76,20 +77,24 @@ function handlePatientSearchError(req: Request, res: Response, err: unknown) {
   );
 
   if (err instanceof MongooseError.CastError || err instanceof MongooseError.ValidationError) {
-    return res.status(400).json({
-      error: 'ValidationError',
-      code: ApiErrorCode.VALIDATION_ERROR,
-      message: 'Invalid patient search parameters',
-      requestId: req.requestId,
-    });
+    return sendApiError(
+      res,
+      400,
+      'ValidationError',
+      ApiErrorCode.VALIDATION_ERROR,
+      'Invalid patient search parameters',
+      { requestId: req.requestId }
+    );
   }
 
-  return res.status(500).json({
-    error: 'InternalError',
-    code: ApiErrorCode.INTERNAL_SERVER_ERROR,
-    message: 'Patient search failed. Please try again later.',
-    requestId: req.requestId,
-  });
+  return sendApiError(
+    res,
+    500,
+    'InternalError',
+    ApiErrorCode.INTERNAL_SERVER_ERROR,
+    'Patient search failed. Please try again later.',
+    { requestId: req.requestId }
+  );
 }
 
 async function nextSystemId(clinicId: string): Promise<string> {

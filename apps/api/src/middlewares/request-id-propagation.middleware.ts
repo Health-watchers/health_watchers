@@ -39,6 +39,7 @@ export function requestIdPropagationMiddleware(
 
   const requestId = existingId ?? extractRequestId(req) ?? randomUUID();
 
+  req.requestId = requestId;
   setRequestId(requestId);
   res.setHeader('x-request-id', requestId);
 

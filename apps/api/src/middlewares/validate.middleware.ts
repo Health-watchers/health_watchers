@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import type { RequestHandler } from 'express';
 import { ZodError, ZodSchema } from 'zod';
 import { ApiErrorCode } from '@health-watchers/types';
+import { sendApiError } from '../utils/api-response';
 import logger from '../utils/logger';
 import { setRequestQuery } from './mongo-sanitize.middleware';
 
@@ -54,13 +55,14 @@ export function validateRequest(schemas: ValidateOptions): RequestHandler {
           validationLogMessage(source)
         );
 
-        res.status(400).json({
-          error: 'ValidationError',
-          code: ApiErrorCode.VALIDATION_ERROR,
-          message: validationMessage(source),
-          details,
-          requestId: req.requestId,
-        });
+        sendApiError(
+          res,
+          400,
+          'ValidationError',
+          ApiErrorCode.VALIDATION_ERROR,
+          validationMessage(source),
+          { details, requestId: req.requestId }
+        );
         return false;
       }
 

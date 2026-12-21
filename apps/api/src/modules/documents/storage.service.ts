@@ -56,13 +56,22 @@ export async function uploadFile(params: {
 
 // ── Download / pre-signed URL ────────────────────────────────────────────────
 
-export async function getDownloadUrl(storageKey: string): Promise<string> {
+export async function getDownloadUrl(
+  storageKey: string,
+  expiresInSeconds: number = PRESIGN_EXPIRES_SECONDS
+): Promise<string> {
   if (config.storage.driver === 's3') {
     const cmd = new GetObjectCommand({
       Bucket: config.storage.s3Bucket,
       Key: storageKey,
     });
-    return getSignedUrl(s3(), cmd, { expiresIn: PRESIGN_EXPIRES_SECONDS });
+    // #2095 — this ttl used to be silently ignored (the signature only ever
+    // took `storageKey`), so every caller that asked for a shorter-lived URL
+    // than PRESIGN_EXPIRES_SECONDS (e.g. documents.controller.ts's 5-minute
+    // download link) actually got a URL valid for the full 15 minutes —
+    // redeemable well past the window the API response told the client it
+    // had expired at.
+    return getSignedUrl(s3(), cmd, { expiresIn: expiresInSeconds });
   }
 
   // Local: return a signed-style path (the controller will serve the file directly)
