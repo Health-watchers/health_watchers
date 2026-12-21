@@ -323,6 +323,71 @@ class ResilientHorizonClient {
   }
 
   /**
+   * Look up a transaction by hash on Horizon, using the resilient failover
+   * path. A 404 response is treated as "not found" (the transaction may not
+   * have been ingested yet), while malformed payloads raise a distinct error so
+   * callers can distinguish them from transport failures.
+   */
+  async getTransactionByHash(hash: string): Promise<{
+    found: boolean;
+    successful: boolean;
+    hash: string;
+    ledger: number | null;
+    createdAt: string | null;
+  }> {
+    if (!hash || typeof hash !== 'string') {
+      throw new Error('Transaction hash is required');
+    }
+
+    try {
+      const record = await this.executeWithFailover(
+        (server) => server.transactions().transaction(hash).call(),
+        'transaction'
+      );
+
+      if (!record || typeof record !== 'object') {
+        throw new Error('Malformed transaction payload from Horizon');
+      }
+
+      const raw = record as any;
+      const resolvedHash = raw.hash ?? raw.id;
+      if (typeof resolvedHash !== 'string' || resolvedHash.length === 0) {
+        throw new Error('Malformed transaction payload from Horizon: missing hash');
+      }
+
+      const ledgerValue = raw.ledger_attr ?? raw.ledger;
+      const ledger =
+        ledgerValue === undefined || ledgerValue === null
+          ? null
+          : Number.isFinite(Number(ledgerValue))
+            ? Number(ledgerValue)
+            : null;
+
+      const createdAt = typeof raw.created_at === 'string' ? raw.created_at : null;
+
+      return {
+        found: true,
+        successful: raw.successful === true,
+        hash: resolvedHash,
+        ledger,
+        createdAt,
+      };
+    } catch (error) {
+      const status = (error as any)?.response?.status ?? (error as any)?.status;
+      if (status === 404) {
+        return {
+          found: false,
+          successful: false,
+          hash,
+          ledger: null,
+          createdAt: null,
+        };
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Discover paths for a strict-send payment: the sender specifies the exact
    * source amount and Horizon returns the destination amounts achievable.
    */

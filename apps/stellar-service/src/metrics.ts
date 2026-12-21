@@ -103,6 +103,23 @@ export const stellarBatchFailureRate = new client.Gauge({
   registers: [register],
 });
 
+// ---------------------------------------------------------------------------
+// DEX trade reconciliation metrics
+// ---------------------------------------------------------------------------
+
+export const stellarDexTradeReconciliationTotal = new client.Counter({
+  name: 'stellar_dex_trade_reconciliation_total',
+  help: 'Total number of DEX trade reconciliation outcomes, labelled by outcome',
+  labelNames: ['outcome'] as const,
+  registers: [register],
+});
+
+export const stellarDexTradesPending = new client.Gauge({
+  name: 'stellar_dex_trades_pending',
+  help: 'Current number of DEX trades left in a pending state after reconciliation',
+  registers: [register],
+});
+
 function normalisePath(path: string): string {
   return path
     .replace(/\/[A-Z0-9]{56}/gi, '/:publicKey') // Stellar public keys
