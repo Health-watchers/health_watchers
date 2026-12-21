@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 import axios, { AxiosInstance } from 'axios';
 import { API_URL } from '../config';
+import { pushNotificationService } from './push-notifications.service';
 
 // Tests for biometric authentication (mocked expo-local-authentication).
 // See auth.service.test.ts for the accompanying test suite.
@@ -255,6 +256,9 @@ export class AuthService {
   }
 
   async logout(): Promise<void> {
+    // Deregister any subscribed push token before the access token that
+    // would authenticate the request is removed below.
+    await pushNotificationService.unregisterDevice();
     await SecureStore.deleteItemAsync('accessToken');
     await SecureStore.deleteItemAsync('refreshToken');
   }

@@ -416,3 +416,91 @@ describe('POST /api/v1/users/me/mfa/disable', () => {
     expect(res.status).toBe(401);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DELETE /api/v1/users/me/push-token (#2087)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('DELETE /api/v1/users/me/push-token', () => {
+  it('returns 200 and removes the matching token, leaving others untouched', async () => {
+    const user = makeUserDoc({
+      pushTokens: [
+        { token: 'ExponentPushToken[abc123]', deviceId: 'device-1', platform: 'ios' },
+        { token: 'ExponentPushToken[other999]', deviceId: 'device-2', platform: 'android' },
+      ],
+    });
+    (UserModel.findById as jest.Mock).mockResolvedValue(user);
+
+    const res = await request(app)
+      .delete('/api/v1/users/me/push-token')
+      .set('Authorization', `Bearer ${makeToken()}`)
+      .send({ expoPushToken: 'ExponentPushToken[abc123]' });
+
+    expect(res.status).toBe(200);
+    expect(user.pushTokens).toEqual([
+      { token: 'ExponentPushToken[other999]', deviceId: 'device-2', platform: 'android' },
+    ]);
+    expect(user.save).toHaveBeenCalled();
+  });
+
+  it('is a no-op when the token is not registered', async () => {
+    const user = makeUserDoc({
+      pushTokens: [{ token: 'ExponentPushToken[other999]', deviceId: 'device-2' }],
+    });
+    (UserModel.findById as jest.Mock).mockResolvedValue(user);
+
+    const res = await request(app)
+      .delete('/api/v1/users/me/push-token')
+      .set('Authorization', `Bearer ${makeToken()}`)
+      .send({ expoPushToken: 'ExponentPushToken[abc123]' });
+
+    expect(res.status).toBe(200);
+    expect(user.pushTokens).toEqual([{ token: 'ExponentPushToken[other999]', deviceId: 'device-2' }]);
+  });
+
+  it('only removes the token from the authenticated caller\'s own record, not by value alone', async () => {
+    const user = makeUserDoc({
+      pushTokens: [{ token: 'ExponentPushToken[abc123]' }],
+    });
+    (UserModel.findById as jest.Mock).mockImplementation((id: string) =>
+      id === USER_ID ? Promise.resolve(user) : Promise.resolve(null)
+    );
+
+    const res = await request(app)
+      .delete('/api/v1/users/me/push-token')
+      .set('Authorization', `Bearer ${makeToken('DOCTOR', USER_ID, CLINIC_ID)}`)
+      .send({ expoPushToken: 'ExponentPushToken[abc123]' });
+
+    expect(res.status).toBe(200);
+    expect(UserModel.findById).toHaveBeenCalledWith(USER_ID);
+    expect(user.pushTokens).toEqual([]);
+  });
+
+  it('returns 400 for a malformed token', async () => {
+    const res = await request(app)
+      .delete('/api/v1/users/me/push-token')
+      .set('Authorization', `Bearer ${makeToken()}`)
+      .send({ expoPushToken: 'not-a-real-token' });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('returns 401 if user is not found', async () => {
+    (UserModel.findById as jest.Mock).mockResolvedValue(null);
+
+    const res = await request(app)
+      .delete('/api/v1/users/me/push-token')
+      .set('Authorization', `Bearer ${makeToken()}`)
+      .send({ expoPushToken: 'ExponentPushToken[abc123]' });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 401 without a token', async () => {
+    const res = await request(app)
+      .delete('/api/v1/users/me/push-token')
+      .send({ expoPushToken: 'ExponentPushToken[abc123]' });
+
+    expect(res.status).toBe(401);
+  });
+});

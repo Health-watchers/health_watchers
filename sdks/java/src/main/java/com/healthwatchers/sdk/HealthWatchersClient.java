@@ -108,6 +108,13 @@ public class HealthWatchersClient {
         .connectTimeout(Duration.ofSeconds(10))
         .readTimeout(Duration.ofSeconds(30))
         .writeTimeout(Duration.ofSeconds(30))
+        // readTimeout only bounds the gap between individual socket reads, not the call as a
+        // whole: a server that trickles a few bytes every 20 seconds (e.g. a large paginated
+        // response written slowly, or any held-open connection) never trips it, since each read
+        // resets the clock. callTimeout bounds the entire call — connect + write + read
+        // combined — closing that gap for every request issued through execute()/executePaged(),
+        // including list/pagination endpoints, without weakening the per-phase timeouts above.
+        .callTimeout(Duration.ofSeconds(60))
         .build();
   }
 
