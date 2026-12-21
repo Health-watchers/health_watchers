@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Button, Card, CardHeader, CardTitle, CardContent } from '@/components/ui';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+import { apiV1Fetch } from '@/lib/api';
 
 const ALL_SCOPES = [
   'patients:read',
@@ -64,16 +63,10 @@ export default function ApiKeyManager() {
   const [selectedScopes, setSelectedScopes] = useState<Scope[]>([]);
   const [expiresAt, setExpiresAt] = useState('');
 
-  const getToken = () =>
-    typeof window !== 'undefined' ? localStorage.getItem('accessToken') || '' : '';
-
   const fetchKeys = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/api-keys`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
-      const json = await res.json();
+      const json = await apiV1Fetch('/api-keys');
       if (json.status === 'success') setKeys(json.data);
     } finally {
       setLoading(false);
@@ -95,16 +88,14 @@ export default function ApiKeyManager() {
     if (!name.trim() || selectedScopes.length === 0) return;
     setCreating(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/api-keys`, {
+      const json = await apiV1Fetch('/api-keys', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({
           name: name.trim(),
           scopes: selectedScopes,
           expiresAt: expiresAt || undefined,
         }),
       });
-      const json = await res.json();
       if (json.status === 'success') {
         setNewKeyResult(json.data);
         setShowForm(false);
@@ -143,9 +134,8 @@ export default function ApiKeyManager() {
 
   const handleRevoke = async (id: string) => {
     if (!confirm('Revoke this API key? This cannot be undone.')) return;
-    await fetch(`${API_BASE}/api/v1/api-keys/${id}`, {
+    await apiV1Fetch(`/api-keys/${id}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${getToken()}` },
     });
     fetchKeys();
   };

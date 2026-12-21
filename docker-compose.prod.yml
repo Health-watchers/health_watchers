@@ -24,8 +24,8 @@ services:
     container_name: health-watchers-mongodb-prod
     restart: always
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
       MONGO_INITDB_DATABASE: health_watchers
     volumes:
       - mongodb_prod_data:/data/db
@@ -37,7 +37,7 @@ services:
     image: redis:7.2-alpine
     container_name: health-watchers-redis-prod
     restart: always
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     volumes:
       - redis_prod_data:/data
     networks:
@@ -54,20 +54,20 @@ services:
     environment:
       NODE_ENV: production
       API_PORT: 3001
-      MONGO_URI: ${MONGO_URI}
-      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      JWT_ACCESS_TOKEN_SECRET: ${JWT_ACCESS_TOKEN_SECRET}
-      JWT_REFRESH_TOKEN_SECRET: ${JWT_REFRESH_TOKEN_SECRET}
+      MONGO_URI: ${MONGO_URI:?set MONGO_URI in .env}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}@redis:6379
+      JWT_ACCESS_TOKEN_SECRET: ${JWT_ACCESS_TOKEN_SECRET:?set JWT_ACCESS_TOKEN_SECRET in .env}
+      JWT_REFRESH_TOKEN_SECRET: ${JWT_REFRESH_TOKEN_SECRET:?set JWT_REFRESH_TOKEN_SECRET in .env}
       STELLAR_NETWORK: ${STELLAR_NETWORK:-mainnet}
-      STELLAR_SECRET_KEY: ${STELLAR_SECRET_KEY}
-      STELLAR_PUBLIC_KEY: ${STELLAR_PUBLIC_KEY}
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      STELLAR_SECRET_KEY: ${STELLAR_SECRET_KEY:?set STELLAR_SECRET_KEY in .env}
+      STELLAR_PUBLIC_KEY: ${STELLAR_PUBLIC_KEY:?set STELLAR_PUBLIC_KEY in .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?set GEMINI_API_KEY in .env}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SENTRY_DSN: ${SENTRY_DSN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SAMPLING_RATE: ${OTEL_SAMPLING_RATE:-0.1}
-      METRICS_USERNAME: ${METRICS_USERNAME}
-      METRICS_PASSWORD: ${METRICS_PASSWORD}
+      METRICS_USERNAME: ${METRICS_USERNAME:?set METRICS_USERNAME in .env}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?set METRICS_PASSWORD in .env}
     volumes: []  # Remove dev volumes
     command: npm start --workspace=api
     healthcheck:
@@ -113,13 +113,13 @@ services:
     environment:
       NODE_ENV: production
       STELLAR_NETWORK: ${STELLAR_NETWORK:-mainnet}
-      STELLAR_SECRET_KEY: ${STELLAR_SECRET_KEY}
-      STELLAR_PUBLIC_KEY: ${STELLAR_PUBLIC_KEY}
+      STELLAR_SECRET_KEY: ${STELLAR_SECRET_KEY:?set STELLAR_SECRET_KEY in .env}
+      STELLAR_PUBLIC_KEY: ${STELLAR_PUBLIC_KEY:?set STELLAR_PUBLIC_KEY in .env}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_SAMPLING_RATE: ${OTEL_SAMPLING_RATE:-0.1}
-      METRICS_USERNAME: ${METRICS_USERNAME}
-      METRICS_PASSWORD: ${METRICS_PASSWORD}
+      METRICS_USERNAME: ${METRICS_USERNAME:?set METRICS_USERNAME in .env}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?set METRICS_PASSWORD in .env}
     volumes: []  # Remove dev volumes
     healthcheck:
       test: ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://localhost:3002/health']

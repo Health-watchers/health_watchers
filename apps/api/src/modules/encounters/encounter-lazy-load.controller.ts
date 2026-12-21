@@ -1,67 +1,78 @@
 import { Request, Response } from 'express';
-import { EncounterModel } from './encounter.model';
-import { encounterLazyLoadService } from './encounter-lazy-load.service';
-import { asyncHandler } from '../../utils/asyncHandler';
 import { z } from 'zod';
+import { encounterLazyLoadService } from './encounter-lazy-load.service';
+import { loadScopedEncounter } from './encounter-scoping';
+import { asyncHandler } from '../../utils/asyncHandler';
+
+const ALLOWED_RELATIONS = [
+  'attendingDoctor',
+  'patient',
+  'clinic',
+  'appointment',
+  'encounteredBy',
+  'templateVersion',
+  'followUpEncounter',
+  'prescribingDoctors',
+  'attachmentUploaders',
+] as const;
+
+const relationEnum = z.enum(ALLOWED_RELATIONS);
 
 const getEncounterRelationSchema = z.object({
-  encounterId: z.string().min(1),
-  relation: z.enum([
-    'attendingDoctor',
-    'patient',
-    'clinic',
-    'appointment',
-    'encounteredBy',
-    'templateVersion',
-    'followUpEncounter',
-    'prescribingDoctors',
-    'attachmentUploaders',
-  ]),
+  encounterId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid encounter ID'),
+  relation: relationEnum,
 });
 
 export const getEncounterRelation = asyncHandler(async (req: Request, res: Response) => {
-  const { encounterId, relation } = getEncounterRelationSchema.parse({
+  const parsed = getEncounterRelationSchema.safeParse({
     encounterId: req.params.encounterId,
     relation: req.params.relation,
   });
 
-  const encounter = await EncounterModel.findById(encounterId).select(
-    `${relation} ${relation}Id prescriptions.prescribedBy attachments.uploadedBy`
-  );
-
-  if (!encounter) {
-    return res.status(404).json({ error: 'Encounter not found' });
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid encounter relation parameters' });
   }
 
+  const { encounterId, relation } = parsed.data;
+
+  const scoped = await loadScopedEncounter(req, encounterId, {
+    select: `${relation} ${relation}Id clinicId patientId prescriptions.prescribedBy attachments.uploadedBy`,
+  });
+
+  if (!scoped.ok) {
+    return res.status(scoped.status).json(scoped.body);
+  }
+
+  const { encounter, clinicId } = scoped;
   let result;
 
   switch (relation) {
     case 'attendingDoctor':
       result = await encounterLazyLoadService.loadAttendingDoctor(
         encounterId,
-        (encounter.attendingDoctorId as any).toString()
+        String(encounter.attendingDoctorId),
+        clinicId
       );
       break;
 
     case 'patient':
       result = await encounterLazyLoadService.loadPatient(
         encounterId,
-        (encounter.patientId as any).toString()
+        String(encounter.patientId),
+        clinicId
       );
       break;
 
     case 'clinic':
-      result = await encounterLazyLoadService.loadClinic(
-        encounterId,
-        (encounter.clinicId as any).toString()
-      );
+      result = await encounterLazyLoadService.loadClinic(encounterId, clinicId);
       break;
 
     case 'appointment':
       if (encounter.appointmentId) {
         result = await encounterLazyLoadService.loadAppointment(
           encounterId,
-          (encounter.appointmentId as any).toString()
+          String(encounter.appointmentId),
+          clinicId
         );
       }
       break;
@@ -70,7 +81,8 @@ export const getEncounterRelation = asyncHandler(async (req: Request, res: Respo
       if (encounter.encounteredBy) {
         result = await encounterLazyLoadService.loadEncounteredBy(
           encounterId,
-          (encounter.encounteredBy as any).toString()
+          String(encounter.encounteredBy),
+          clinicId
         );
       }
       break;
@@ -79,7 +91,7 @@ export const getEncounterRelation = asyncHandler(async (req: Request, res: Respo
       if (encounter.templateVersionId) {
         result = await encounterLazyLoadService.loadTemplateVersion(
           encounterId,
-          (encounter.templateVersionId as any).toString()
+          String(encounter.templateVersionId)
         );
       }
       break;
@@ -88,26 +100,31 @@ export const getEncounterRelation = asyncHandler(async (req: Request, res: Respo
       if (encounter.followUpEncounterId) {
         result = await encounterLazyLoadService.loadFollowUpEncounter(
           encounterId,
-          (encounter.followUpEncounterId as any).toString()
+          String(encounter.followUpEncounterId),
+          clinicId
         );
       }
       break;
 
     case 'prescribingDoctors':
       if (encounter.prescriptions && encounter.prescriptions.length > 0) {
-        const doctorIds = encounter.prescriptions.map((p) => (p.prescribedBy as any).toString());
-        result = await encounterLazyLoadService.loadPrescribingDoctors(encounterId, [
-          ...new Set(doctorIds),
-        ]);
+        const doctorIds = encounter.prescriptions.map((p) => String(p.prescribedBy));
+        result = await encounterLazyLoadService.loadPrescribingDoctors(
+          encounterId,
+          [...new Set(doctorIds)],
+          clinicId
+        );
       }
       break;
 
     case 'attachmentUploaders':
       if (encounter.attachments && encounter.attachments.length > 0) {
-        const uploaderIds = encounter.attachments.map((a) => (a.uploadedBy as any).toString());
-        result = await encounterLazyLoadService.loadAttachmentUploaders(encounterId, [
-          ...new Set(uploaderIds),
-        ]);
+        const uploaderIds = encounter.attachments.map((a) => String(a.uploadedBy));
+        result = await encounterLazyLoadService.loadAttachmentUploaders(
+          encounterId,
+          [...new Set(uploaderIds)],
+          clinicId
+        );
       }
       break;
 
@@ -123,51 +140,62 @@ export const getEncounterRelation = asyncHandler(async (req: Request, res: Respo
 });
 
 export const getMultipleEncounterRelations = asyncHandler(async (req: Request, res: Response) => {
-  const { encounterId } = z.object({ encounterId: z.string().min(1) }).parse({
-    encounterId: req.params.encounterId,
-  });
+  const encounterId = req.params.encounterId;
+  const rawRelations =
+    typeof req.query.relations === 'string'
+      ? req.query.relations
+          .split(',')
+          .map((r) => r.trim())
+          .filter(Boolean)
+      : [];
 
-  const relations = (req.query.relations as string)?.split(',') || [];
+  const validRelations = rawRelations.filter((r): r is (typeof ALLOWED_RELATIONS)[number] =>
+    (ALLOWED_RELATIONS as readonly string[]).includes(r)
+  );
 
-  const encounter = await EncounterModel.findById(encounterId);
-
-  if (!encounter) {
-    return res.status(404).json({ error: 'Encounter not found' });
+  if (validRelations.length !== rawRelations.length) {
+    return res.status(400).json({ error: 'Invalid relation requested' });
   }
 
-  const results: Record<string, any> = {};
+  const scoped = await loadScopedEncounter(req, encounterId);
+  if (!scoped.ok) {
+    return res.status(scoped.status).json(scoped.body);
+  }
 
-  for (const relation of relations) {
+  const { encounter, clinicId } = scoped;
+  const results: Record<string, unknown> = {};
+
+  for (const relation of validRelations) {
     try {
       switch (relation) {
         case 'attendingDoctor':
           results.attendingDoctor = await encounterLazyLoadService.loadAttendingDoctor(
-            encounterId,
-            (encounter.attendingDoctorId as any).toString()
+            encounterId!,
+            String(encounter.attendingDoctorId),
+            clinicId
           );
           break;
         case 'patient':
           results.patient = await encounterLazyLoadService.loadPatient(
-            encounterId,
-            (encounter.patientId as any).toString()
+            encounterId!,
+            String(encounter.patientId),
+            clinicId
           );
           break;
         case 'clinic':
-          results.clinic = await encounterLazyLoadService.loadClinic(
-            encounterId,
-            (encounter.clinicId as any).toString()
-          );
+          results.clinic = await encounterLazyLoadService.loadClinic(encounterId!, clinicId);
           break;
         case 'appointment':
           if (encounter.appointmentId) {
             results.appointment = await encounterLazyLoadService.loadAppointment(
-              encounterId,
-              (encounter.appointmentId as any).toString()
+              encounterId!,
+              String(encounter.appointmentId),
+              clinicId
             );
           }
           break;
       }
-    } catch (error) {
+    } catch {
       results[relation] = { error: 'Failed to load relation' };
     }
   }

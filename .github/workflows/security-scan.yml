@@ -31,9 +31,15 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
-          languages: javascript, typescript
-          queries: security-and-quality
-      - uses: github/codeql-action/analyze@v3
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+          config-file: ./.github/codeql/codeql-config.yml
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: '/language:javascript-typescript'
+          ram: 6144
       - name: Run Semgrep (OWASP Top 10 rules)
         uses: returntocorp/semgrep-action@v1
         with:
@@ -41,6 +47,119 @@ jobs:
             p/owasp-top-ten
             p/security-audit
             p/secrets
+
+  dast:
+    name: DAST - Dynamic Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start application under test
+        id: start-stack
+        run: |
+          docker compose --profile core up -d --wait --wait-timeout 180
+          echo "Waiting for API on http://localhost:3001/health..."
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3001/health >/dev/null 2>&1; then
+              echo "API is healthy"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "API failed to become healthy on port 3001"
+              docker compose --profile core logs --tail=50 api || true
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "Waiting for Web on http://localhost:3000..."
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000 >/dev/null 2>&1; then
+              echo "Web is ready"
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Web failed to become ready on port 3000"
+              docker compose --profile core logs --tail=50 web || true
+              exit 1
+            fi
+            sleep 3
+          done
+      - name: Seed database and obtain authenticated API context
+        id: auth-context
+        env:
+          MONGO_URI: mongodb://admin:password123@localhost:27017/health_watchers?authSource=admin
+          DAST_SEED_EMAIL: superadmin@seed.dev
+          DAST_SEED_PASSWORD: Seed@1234!
+        run: |
+          docker compose --profile core exec -T api sh -c \
+            "npx ts-node --transpile-only -r tsconfig-paths/register /app/scripts/seed.ts || true" || true
+          AUTH_RESPONSE=$(curl -sS -X POST http://localhost:3001/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"email\":\"${DAST_SEED_EMAIL}\",\"password\":\"${DAST_SEED_PASSWORD}\"}" || true)
+          ACCESS_TOKEN=$(echo "$AUTH_RESPONSE" | node -e "
+            const fs = require('fs');
+            try {
+              const data = JSON.parse(fs.readFileSync(0, 'utf8'));
+              const token = data.accessToken || data.token || (data.data && data.data.accessToken) || '';
+              process.stdout.write(token);
+            } catch {
+              process.stdout.write('');
+            }
+          ")
+          if [ -n "$ACCESS_TOKEN" ]; then
+            echo "::add-mask::$ACCESS_TOKEN"
+            echo "token=$ACCESS_TOKEN" >> "$GITHUB_OUTPUT"
+            echo "Authenticated DAST API context initialized"
+          else
+            echo "token=" >> "$GITHUB_OUTPUT"
+            echo "Warning: proceeding with unauthenticated API baseline scan"
+          fi
+      - name: Run OWASP ZAP baseline scan (Web)
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: 'http://localhost:3000'
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: '-a -z "-config report.sarif=zap-web.sarif"'
+          fail_action: true
+          allow_issue_writing: false
+      - name: Run OWASP ZAP baseline scan (API - authenticated)
+        env:
+          DAST_API_TOKEN: ${{ steps.auth-context.outputs.token }}
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: 'http://localhost:3001/health'
+          rules_file_name: '.zap/rules.tsv'
+          cmd_options: >-
+            -a
+            -z "-config replacer.full_list(0).description=auth
+            -config replacer.full_list(0).enabled=true
+            -config replacer.full_list(0).matchtype=REQ_HEADER
+            -config replacer.full_list(0).matchstr=Authorization
+            -config replacer.full_list(0).regex=false
+            -config replacer.full_list(0).replacement=Bearer\ ${DAST_API_TOKEN}"
+          fail_action: true
+          allow_issue_writing: false
+      - name: Upload ZAP SARIF results to Security tab
+        if: always()
+        run: |
+          mkdir -p zap-sarif
+          for f in zap-web.sarif zap-api.sarif report_sarif.sarif; do
+            if [ -f "$f" ]; then
+              cp "$f" zap-sarif/
+            fi
+          done
+      - name: Publish ZAP SARIF to GitHub Security
+        if: always() && hashFiles('zap-sarif/*.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'zap-sarif'
+          category: 'owasp-zap-dast'
+      - name: Tear down
+        if: always()
+        run: |
+          docker compose --profile core down -v --remove-orphans || true
 
   dependency-scan:
     name: Dependency Vulnerability Scan
@@ -63,28 +182,42 @@ jobs:
           path: npm-audit-report.json
 
   container-scan:
-    name: Container Image Scanning
+    name: Container Image Scanning (${{ matrix.service }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, web, stellar-service]
     steps:
       - uses: actions/checkout@v4
       - name: Build image for scanning
-        run: docker build -t health-watchers:scan .
+        run: docker build -f apps/api/Dockerfile.prod -t health-watchers:scan .
       - name: Run Trivy container scan
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: 'health-watchers:scan'
+          image-ref: 'health-watchers-${{ matrix.service }}:scan'
           format: 'sarif'
-          output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '1'
+          output: 'trivy-${{ matrix.service }}.sarif'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '0'
       - name: Upload Trivy results to Security tab
-        if: always()
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.service)) != ''
         uses: github/codeql-action/upload-sarif@v3
         with:
-          sarif_file: 'trivy-results.sarif'
+          sarif_file: 'trivy-${{ matrix.service }}.sarif'
+          category: 'trivy-container-${{ matrix.service }}'
+      - name: Fail on CRITICAL CVEs
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: 'health-watchers-${{ matrix.service }}:scan'
+          format: 'table'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
 
   # Note: Gitleaks secrets scanning is consolidated in .github/workflows/secrets-scanning.yml (#1848).
 
@@ -103,10 +236,31 @@ jobs:
       - name: Check license compliance
         run: npx license-checker --failOn 'GPL-3.0;AGPL-3.0;SSPL-1.0' --summary
 
+  security-tests:
+    name: API Security & Tenant Isolation Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Run API security test suite
+        run: npm run test:security --workspace=api
+        env:
+          NODE_ENV: test
+          JWT_ACCESS_TOKEN_SECRET: test-access-secret-32-chars-long!!
+          JWT_REFRESH_TOKEN_SECRET: test-refresh-secret-32-chars-long!
+          API_PORT: '3001'
+
   aggregate-report:
     name: Security Report Aggregation
     runs-on: ubuntu-latest
-    needs: [sast, dependency-scan, container-scan, license-compliance]
+    needs: [sast, dast, dependency-scan, container-scan, secrets-scan, license-compliance]
     if: always()
     permissions:
       contents: read

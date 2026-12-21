@@ -15,25 +15,15 @@ A small, dependency-light client for the Health Watchers API
     )
 """
 
-from .client import (
-    DocumentsResource,
-    EncountersResource,
-    HealthWatchersAPIError,
-    HealthWatchersClient,
-    HealthWatchersError,
-    LabResultsResource,
-    WebhooksResource,
+from .client import HealthWatchersAPIError, HealthWatchersClient, HealthWatchersError
+from .webhooks import (
+    DEFAULT_TOLERANCE_SECONDS,
+    compute_webhook_signature,
+    compute_webhook_signature_v1,
+    verify_legacy_webhook_signature,
+    verify_webhook_signature,
+    verify_webhook_signature_v1,
 )
-from .models import (
-    DocumentRecord,
-    DocumentVersion,
-    Encounter,
-    LabResult,
-    LabResultValue,
-    Webhook,
-    WebhookDelivery,
-)
-from .webhooks import compute_webhook_signature, verify_webhook_signature
 
 __version__ = "0.1.0"
 
@@ -41,18 +31,11 @@ __all__ = [
     "HealthWatchersClient",
     "HealthWatchersError",
     "HealthWatchersAPIError",
-    "EncountersResource",
-    "LabResultsResource",
-    "DocumentsResource",
-    "WebhooksResource",
-    "Encounter",
-    "LabResult",
-    "LabResultValue",
-    "DocumentRecord",
-    "DocumentVersion",
-    "Webhook",
-    "WebhookDelivery",
+    "DEFAULT_TOLERANCE_SECONDS",
     "verify_webhook_signature",
+    "verify_webhook_signature_v1",
+    "verify_legacy_webhook_signature",
     "compute_webhook_signature",
+    "compute_webhook_signature_v1",
     "__version__",
 ]
