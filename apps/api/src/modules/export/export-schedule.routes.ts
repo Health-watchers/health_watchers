@@ -50,6 +50,7 @@ router.post('/', async (req: Request, res: Response) => {
         resourceId: String(schedule._id),
         userId,
         clinicId,
+        outcome: 'SUCCESS',
         metadata: { name, format, cronExpression },
       },
       req

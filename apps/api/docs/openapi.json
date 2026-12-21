@@ -18,7 +18,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "hw_ API key",
-        "description": "Clinic API key (`hw_\u2026`) with SMART-style scopes: `patient/*.read` or `patient/<Type>.read`. `Authorization: ApiKey hw_\u2026` is also accepted."
+        "description": "Clinic API key (`hw_\u2026`) with SMART-style scopes: `patient/*.read` or `patient/<Type>.read`. `Authorization: ApiKey hw_\u2026` is also accepted. Scope checks match the endpoint's resource group explicitly: a scope only grants access to the resource group it names (e.g. `patient/*.read` covers `Patient`, `Encounter` and `Observation` reads), and broad legacy scopes do not satisfy unrelated resource groups. Requests outside the key's granted resource groups are rejected with 403."
       },
       "bearerAuth": {
         "type": "http",

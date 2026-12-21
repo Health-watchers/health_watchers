@@ -5,12 +5,13 @@ import { authenticate, requireRoles } from '@api/middlewares/auth.middleware';
 import { validateRequest } from '@api/middlewares/validate.middleware';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginate, parsePagination } from '../../utils/paginate';
-import { detectCriticalValues } from './critical-value.service';
-import { createNotification } from '../notifications/notification.service';
-import { emitToClinic, emitToUser } from '@api/realtime/socket';
+import {
+  detectCriticalValues,
+  escalateCriticalLabResult,
+  normalizeLabResults,
+} from './critical-value.service';
+import { emitToClinic } from '@api/realtime/socket';
 import { AuditLogModel } from '../audit/audit.model';
-import { sendEmail } from '@api/lib/email.service';
-import { UserModel } from '../auth/models/user.model';
 import { PatientModel } from '../patients/models/patient.model';
 import logger from '@api/utils/logger';
 import {
@@ -277,7 +278,10 @@ router.get(
     const docs = await LabResultModel.find({
       clinicId: req.user!.clinicId,
       isCritical: true,
-      criticalAcknowledgedAt: { $exists: false },
+      $or: [
+        { criticalAcknowledgedAt: { $exists: false } },
+        { criticalAcknowledgedAt: null },
+      ],
     })
       .populate('patientId', 'firstName lastName')
       .populate('orderedBy', 'firstName lastName')
@@ -455,14 +459,15 @@ router.put(
   validateRequest({ params: idParamSchema, body: enterLabResultsSchema }),
   asyncHandler(async (req: Request, res: Response) => {
     const { results, notes, attachmentUrl } = req.body;
+    const normalizedResults = normalizeLabResults(results);
 
     // Detect critical values
-    const { isCritical, criticalReason } = detectCriticalValues(results);
+    const { isCritical, criticalReason } = detectCriticalValues(normalizedResults);
 
     const doc = await LabResultModel.findOneAndUpdate(
       { _id: req.params.id, clinicId: req.user!.clinicId },
       {
-        results,
+        results: normalizedResults,
         notes,
         attachmentUrl,
         status: 'resulted',
@@ -475,54 +480,14 @@ router.put(
 
     if (!doc) return res.status(404).json({ error: 'NotFound', message: 'Lab result not found' });
 
-    // If critical, send alerts
-    if (isCritical && doc.orderedBy) {
-      const doctor = await UserModel.findById(doc.orderedBy).lean();
-      if (doctor) {
-        // Create in-app notification
-        await createNotification({
-          userId: doc.orderedBy,
-          clinicId: doc.clinicId,
-          type: 'lab_result_ready',
-          title: 'Critical Lab Result',
-          message: `Critical value detected: ${criticalReason}`,
-          metadata: { labResultId: doc._id, isCritical: true },
-        });
-
-        // Emit Socket.IO event to the ordering clinician and the clinic-wide worklist
-        try {
-          const payload = {
-            labResultId: doc._id,
-            patientId: String(doc.patientId),
-            reason: criticalReason,
-            testName: doc.testName,
-          };
-          emitToUser(String(doc.orderedBy), 'lab:critical', payload);
-          emitToClinic(String(doc.clinicId), 'lab:critical', payload);
-        } catch {
-          // Socket may not be initialized
-        }
-
-        // Send email alert
-        if (doctor.email) {
-          await sendEmail({
-            to: doctor.email,
-            subject: `URGENT: Critical Lab Result - ${doc.testName}`,
-            html: `<p>A critical lab value has been detected:</p><p><strong>${criticalReason}</strong></p><p>Please review immediately.</p>`,
-          });
-        }
-
-        // Audit log
-        await AuditLogModel.create({
-          userId: req.user!.userId,
-          clinicId: req.user!.clinicId,
-          action: 'CRITICAL_LAB_RESULT',
-          resourceType: 'LabResult',
-          resourceId: String(doc._id),
-          outcome: 'SUCCESS',
-          metadata: { reason: criticalReason },
-        });
-      }
+    // If critical, escalate safely even when optional clinician/interpretation fields are absent
+    if (isCritical) {
+      await escalateCriticalLabResult({
+        labResult: doc,
+        criticalReason,
+        actorUserId: req.user!.userId,
+        actorClinicId: req.user!.clinicId,
+      });
     }
 
     if (!isCritical) {

@@ -21,6 +21,10 @@ Vaccination records per patient, due/overdue schedules, printable and verifiable
 | `AdverseEvent` | `adverse-event.model.ts` | Adverse events following immunization, including VAERS reporting status |
 | `ImmunizationRecall` | `immunization-recall.model.ts` | Recall campaigns and the patients they affect |
 
+## Inventory decrement on administration
+
+Recording an administered dose (`POST /api/v1/patients/:id/immunizations`) atomically decrements the quantity of the referenced `VaccineLot` in a single conditional update, so concurrent administrations cannot drive stock below zero. If the lot has insufficient remaining stock at the time of the update, the request fails with a `409 Conflict` error and no immunization record is created.
+
 ## Certificates and public verification
 
 `GET /patients/:id/immunizations/certificate` produces a certificate containing a verification token. Anyone holding the token can verify it without signing in at `GET /api/v1/verify/immunization/:token`.

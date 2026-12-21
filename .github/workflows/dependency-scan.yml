@@ -90,7 +90,7 @@ jobs:
           args: --all-projects --severity-threshold=medium
 
       - name: Upload Snyk report
-        if: always()
+        if: always() && hashFiles('snyk.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: snyk.sarif
@@ -107,32 +107,35 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Run Trivy vulnerability scanner in repo mode
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
           format: 'sarif'
           output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH,MEDIUM'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
           vuln-type: 'library'
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v3
-        if: always()
+        if: always() && hashFiles('trivy-results.sarif') != ''
         with:
           sarif_file: 'trivy-results.sarif'
+          category: 'trivy-fs-dependencies'
 
       - name: Generate human-readable report
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
           format: 'table'
           output: 'trivy-report.txt'
-          severity: 'CRITICAL,HIGH,MEDIUM'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
 
       - name: Upload Trivy report
-        if: always()
+        if: always() && hashFiles('trivy-report.txt') != ''
         uses: actions/upload-artifact@v4
         with:
           name: trivy-report

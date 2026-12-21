@@ -14,6 +14,7 @@ import {
   streamPdf,
 } from './export-request.service';
 
+import { env } from '@api/config/env';
 const router = Router();
 const requirePatient = requireRoles('PATIENT');
 
@@ -21,7 +22,7 @@ const SLA_DAYS = 30;
 const DOWNLOAD_WINDOW_DAYS = 7;
 const VALID_FORMATS: ExportFormat[] = ['json', 'pdf', 'csv', 'fhir'];
 
-const APP_BASE_URL = () => process.env.APP_BASE_URL || 'http://localhost:3000';
+const APP_BASE_URL = () => env.APP_BASE_URL || 'http://localhost:3000';
 const hashToken = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
 /** Adds SLA tracking fields to a serialized request. */
@@ -231,13 +232,18 @@ router.get('/export/download/:token', async (req: Request, res: Response) => {
     exportReq.downloadCount = (exportReq.downloadCount ?? 0) + 1;
     await exportReq.save();
 
-    await auditLog({
-      action: 'DATA_EXPORT_FULFILLED',
-      clinicId: String(exportReq.clinicId),
-      resourceType: 'ExportRequest',
-      resourceId: String(exportReq._id),
-      metadata: { event: 'downloaded', format },
-    });
+    await auditLog(
+      {
+        action: 'DATA_EXPORT_FULFILLED',
+        userId: exportReq.requestedBy ? String(exportReq.requestedBy) : undefined,
+        clinicId: String(exportReq.clinicId),
+        resourceType: 'ExportRequest',
+        resourceId: String(exportReq._id),
+        outcome: 'SUCCESS',
+        metadata: { event: 'downloaded', format },
+      },
+      req
+    );
 
     const base = `health-record-${record.patient.systemId || exportReq.patientId}`;
     if (format === 'pdf') {

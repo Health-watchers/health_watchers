@@ -6,6 +6,7 @@ import {
   scopeGrantsAccess,
   getRequiredScopesForEndpoint,
 } from '../modules/api-keys/constants/scopes';
+import { AuditService } from '../modules/audit/audit.service';
 
 const sha256 = (val: string) => crypto.createHash('sha256').update(val).digest('hex');
 
@@ -86,15 +87,60 @@ export const authenticateApiKey = async (req: Request, res: Response, next: Next
   const storedHash = (apiKey as any).keyHash as string | undefined;
   const viaPreviousKey = storedHash != null && storedHash !== keyHash;
   if (viaPreviousKey) {
-    const graceOk =
-      apiKey.previousKeyExpiresAt && new Date() < new Date(apiKey.previousKeyExpiresAt);
+    // See docs/adr/ADR-022-api-key-rotation-grace-period.md (pentest FIND-007)
+    const graceExpiresAt = apiKey.previousKeyExpiresAt
+      ? new Date(apiKey.previousKeyExpiresAt)
+      : null;
+    const graceOk = graceExpiresAt !== null && new Date() < graceExpiresAt;
     if (!graceOk) {
+      Promise.resolve(
+        AuditService.log(
+          {
+            action: 'API_KEY_GRACE_EXPIRED',
+            resourceType: 'ApiKey',
+            resourceId: String(apiKey._id),
+            userId: String(apiKey.createdBy),
+            clinicId: String(apiKey.clinicId),
+            outcome: 'FAILURE',
+            metadata: {
+              prefix: apiKey.prefix,
+              previousKeyExpiresAt: graceExpiresAt?.toISOString() ?? null,
+              endpoint: fullPath(req),
+              method: req.method,
+            },
+          },
+          req
+        )
+      ).catch(() => undefined);
+
       return res.status(401).json({
         error: 'Unauthorized',
         message: 'This API key was rotated and the grace period has ended',
       });
     }
+
     res.setHeader('X-Api-Key-Rotated', 'true');
+    res.setHeader('X-Api-Key-Grace-Expires-At', graceExpiresAt.toISOString());
+
+    Promise.resolve(
+      AuditService.log(
+        {
+          action: 'API_KEY_GRACE_USE',
+          resourceType: 'ApiKey',
+          resourceId: String(apiKey._id),
+          userId: String(apiKey.createdBy),
+          clinicId: String(apiKey.clinicId),
+          outcome: 'SUCCESS',
+          metadata: {
+            prefix: apiKey.prefix,
+            previousKeyExpiresAt: graceExpiresAt.toISOString(),
+            endpoint: fullPath(req),
+            method: req.method,
+          },
+        },
+        req
+      )
+    ).catch(() => undefined);
   }
 
   // Attach clinic context (same shape as JWT user)
@@ -158,9 +204,13 @@ export const validateApiKeyScopes = (req: Request, res: Response, next: NextFunc
 
   const path = fullPath(req);
   const method = req.method;
-  const scopes = apiKey.scopes ?? [];
+  const scopes = Array.isArray(apiKey.scopes) ? apiKey.scopes : [];
 
-  const allowed = scopes.some((scope) => scopeGrantsAccess(scope, path, method));
+  // #2053 — deny by default. Only well-formed string scopes are considered;
+  // malformed/unknown entries are ignored (never treated as wildcards).
+  const allowed = scopes.some(
+    (scope) => typeof scope === 'string' && scope.trim().length > 0 && scopeGrantsAccess(scope, path, method)
+  );
   if (allowed) return next();
 
   trackApiKeyUsage(apiKey.id, apiKey.clinicId, path, 'rejected');

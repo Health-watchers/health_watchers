@@ -15,6 +15,15 @@ export {
   type EscrowPaymentStateUpdate,
 } from './escrow-events.js';
 
+export {
+  compareEscrowEventOrder,
+  isStaleEscrowEvent,
+  isDuplicateEscrowEvent,
+  validateEscrowEventPayload,
+  type EscrowEventOrderKey,
+  type EscrowEventPayload,
+} from './escrow-event-ordering.js';
+
 export interface EscrowParams {
   sourceAccount: StellarSdk.Account;
   amount: string;
@@ -52,7 +61,7 @@ export interface ClaimableBalanceRecord {
 
 export interface SorobanEscrowParams {
   /** Soroban RPC server used for simulation and submission */
-  server: StellarSdk.SorobanRpc.Server;
+  server: StellarSdk.rpc.Server;
   /** Horizon server used to load the source account sequence number */
   horizonServer: StellarSdk.Horizon.Server;
   /** Public key of the account invoking the contract */
@@ -89,7 +98,7 @@ export interface SorobanEscrowActionResult {
  * Simulation failures are surfaced (thrown) without submitting the transaction.
  */
 async function submitSorobanInvocation(
-  server: StellarSdk.SorobanRpc.Server,
+  server: StellarSdk.rpc.Server,
   horizonServer: StellarSdk.Horizon.Server,
   sourcePublicKey: string,
   signerSecret: string,
@@ -211,7 +220,7 @@ export async function depositSorobanEscrow(
  * Release escrowed funds to the claimant via the Soroban escrow contract.
  */
 export async function releaseSorobanEscrow(params: {
-  server: StellarSdk.SorobanRpc.Server;
+  server: StellarSdk.rpc.Server;
   horizonServer: StellarSdk.Horizon.Server;
   sourcePublicKey: string;
   signerSecret: string;
@@ -258,7 +267,7 @@ export async function releaseSorobanEscrow(params: {
  * Refund escrowed funds to the depositor via the Soroban escrow contract.
  */
 export async function refundSorobanEscrow(params: {
-  server: StellarSdk.SorobanRpc.Server;
+  server: StellarSdk.rpc.Server;
   horizonServer: StellarSdk.Horizon.Server;
   sourcePublicKey: string;
   signerSecret: string;

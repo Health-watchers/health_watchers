@@ -6,7 +6,13 @@ WORKDIR /app
 
 # Copy package files only (layer cache friendly)
 COPY package*.json ./
+COPY packages/anonymize/package.json ./packages/anonymize/
+COPY packages/config/package.json ./packages/config/
+COPY packages/types/package.json ./packages/types/
 COPY apps/web/package*.json ./apps/web/
+COPY packages/anonymize/package*.json ./packages/anonymize/
+COPY packages/config/package*.json ./packages/config/
+COPY packages/types/package*.json ./packages/types/
 COPY tsconfig.base.json ./
 COPY turbo.json ./
 
@@ -20,10 +26,10 @@ WORKDIR /app
 
 # Copy installed dependencies from deps stage
 COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/apps/web/node_modules ./apps/web/node_modules 2>/dev/null || true
 
-# Copy source code
+# Copy shared workspace packages and web source code
 COPY package*.json ./
+COPY packages ./packages
 COPY apps/web/package*.json ./apps/web/
 COPY apps/web/src ./apps/web/src
 COPY apps/web/public ./apps/web/public
@@ -37,8 +43,8 @@ COPY turbo.json ./
 # Disable Next.js telemetry during build
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Build the Next.js application
-RUN npm run build --workspace=web
+# Build workspace dependencies and the Next.js application
+RUN npx turbo run build --filter=web...
 
 # Stage 3: Final production image
 FROM node:20-alpine AS runner

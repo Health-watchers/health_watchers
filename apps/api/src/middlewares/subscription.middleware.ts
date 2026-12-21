@@ -8,13 +8,94 @@ import logger from '../utils/logger';
 
 type LimitKey = 'patients' | 'encounters' | 'ai' | 'doctors' | 'users';
 
+interface CachedEntitlement {
+  tier: string;
+  status: string;
+  planVersion: string;
+  expiresAt: number;
+}
+
+const ENTITLEMENT_CACHE_TTL_MS = 30_000;
+const entitlementCache = new Map<string, CachedEntitlement>();
+
+function entitlementCacheKey(clinicId: string): string {
+  return `subscription:entitlement:${clinicId}`;
+}
+
+function planVersionOf(subscription: { updatedAt?: Date | string; planVersion?: string }): string {
+  if (subscription.planVersion) return String(subscription.planVersion);
+  const updatedAt = subscription.updatedAt;
+  if (updatedAt instanceof Date) return String(updatedAt.getTime());
+  if (typeof updatedAt === 'string') return updatedAt;
+  return '';
+}
+
+export function invalidateSubscriptionEntitlementCache(clinicId: string): void {
+  entitlementCache.delete(entitlementCacheKey(clinicId));
+}
+
+export function clearSubscriptionEntitlementCache(): void {
+  entitlementCache.clear();
+}
+
+async function resolveEntitlement(clinicId: string) {
+  const key = entitlementCacheKey(clinicId);
+  const cached = entitlementCache.get(key);
+  const now = Date.now();
+
+  if (cached && cached.expiresAt > now) {
+    // Verify the cached entitlement is still current against the persisted plan.
+    const latest = await SubscriptionModel.findOne({ clinicId }).lean();
+    if (!latest) {
+      entitlementCache.delete(key);
+      return null;
+    }
+    const latestVersion = planVersionOf(latest as { updatedAt?: Date; planVersion?: string });
+    if (latestVersion && latestVersion === cached.planVersion) {
+      return { tier: cached.tier, status: cached.status };
+    }
+    entitlementCache.delete(key);
+  }
+
+  const subscription = await SubscriptionModel.findOne({ clinicId }).lean();
+  if (!subscription) {
+    entitlementCache.delete(key);
+    return null;
+  }
+
+  const tier = subscription.tier;
+  const status = subscription.status;
+  if (!tier || !(tier in TIER_LIMITS)) {
+    // Malformed or unknown plan: fail safely without caching.
+    entitlementCache.delete(key);
+    return { tier, status, malformed: true as const };
+  }
+
+  entitlementCache.set(key, {
+    tier,
+    status,
+    planVersion: planVersionOf(subscription as { updatedAt?: Date; planVersion?: string }),
+    expiresAt: now + ENTITLEMENT_CACHE_TTL_MS,
+  });
+
+  return { tier, status };
+}
+
 export function checkSubscriptionLimit(resource: LimitKey) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const clinicId = req.user?.clinicId;
     if (!clinicId) return next();
 
-    const subscription = await SubscriptionModel.findOne({ clinicId });
+    const subscription = await resolveEntitlement(clinicId);
     if (!subscription) return next();
+
+    if ('malformed' in subscription && subscription.malformed) {
+      return res.status(402).json({
+        error: 'SubscriptionPlanUnavailable',
+        message: 'Your subscription plan could not be determined. Please contact support.',
+        upgradeUrl: '/settings?section=subscription',
+      });
+    }
 
     if (subscription.status === 'suspended') {
       return res.status(402).json({
@@ -115,8 +196,16 @@ export function requireFeature(feature: FeatureKey) {
     const clinicId = req.user?.clinicId;
     if (!clinicId) return next();
 
-    const subscription = await SubscriptionModel.findOne({ clinicId });
+    const subscription = await resolveEntitlement(clinicId);
     if (!subscription) return next();
+
+    if ('malformed' in subscription && subscription.malformed) {
+      return res.status(402).json({
+        error: 'SubscriptionPlanUnavailable',
+        message: 'Your subscription plan could not be determined. Please contact support.',
+        upgradeUrl: '/settings?section=subscription',
+      });
+    }
 
     if (subscription.status === 'suspended') {
       return res.status(402).json({

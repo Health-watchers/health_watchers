@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { authenticate } from '@api/middlewares/auth.middleware';
 import { asyncHandler } from '@api/middlewares/async.handler';
 import { EncounterModel } from './encounter.model';
+import { loadScopedEncounter } from './encounter-scoping';
 import { uploadFile, deleteFile, getDownloadUrl } from '../documents/storage.service';
 import { randomUUID } from 'crypto';
 import logger from '@api/utils/logger';
@@ -69,12 +70,12 @@ function hasRole(req: Request): boolean {
 }
 
 async function loadEncounterForClinic(req: Request, res: Response, encounterId: string) {
-  const encounter = await EncounterModel.findById(encounterId);
-  if (!encounter || encounter.clinicId.toString() !== req.user!.clinicId.toString()) {
-    res.status(404).json({ error: 'NotFound', message: 'Encounter not found' });
+  const scoped = await loadScopedEncounter(req, encounterId);
+  if (!scoped.ok) {
+    res.status(scoped.status).json(scoped.body);
     return null;
   }
-  return encounter;
+  return scoped.encounter;
 }
 
 // POST /api/v1/encounters/:encounterId/attachments
@@ -149,9 +150,9 @@ router.post(
       logger.info({ encounterId, fileId }, 'Attachment uploaded');
 
       return res.status(201).json({ status: 'success', data: sanitizeAttachment(attachment) });
-    } catch (err: any) {
-      logger.error({ error: err }, 'Failed to upload attachment');
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch (err: unknown) {
+      logger.error({ error: err instanceof Error ? err.name : 'UnknownError' }, 'Failed to upload attachment');
+      return res.status(500).json({ error: 'InternalError', message: 'Failed to upload attachment' });
     }
   })
 );
@@ -223,9 +224,9 @@ router.get(
         status: 'success',
         data: { downloadUrl, expiresIn: 15 * 60 },
       });
-    } catch (err: any) {
-      logger.error({ error: err }, 'Failed to get download URL');
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch (err: unknown) {
+      logger.error({ error: err instanceof Error ? err.name : 'UnknownError' }, 'Failed to get download URL');
+      return res.status(500).json({ error: 'InternalError', message: 'Failed to get download URL' });
     }
   })
 );
@@ -260,9 +261,9 @@ router.delete(
       logger.info({ encounterId, attachmentId }, 'Attachment deleted');
 
       return res.json({ status: 'success', message: 'Attachment deleted' });
-    } catch (err: any) {
-      logger.error({ error: err }, 'Failed to delete attachment');
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch (err: unknown) {
+      logger.error({ error: err instanceof Error ? err.name : 'UnknownError' }, 'Failed to delete attachment');
+      return res.status(500).json({ error: 'InternalError', message: 'Failed to delete attachment' });
     }
   })
 );

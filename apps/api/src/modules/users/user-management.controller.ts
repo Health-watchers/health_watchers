@@ -5,6 +5,8 @@ import { authenticate, requireRoles } from '@api/middlewares/auth.middleware';
 import { validateRequest } from '@api/middlewares/validate.middleware';
 import { UserModel } from '../auth/models/user.model';
 import { RefreshTokenModel } from '../auth/models/refresh-token.model';
+import * as tokenDenylist from '@api/services/token-denylist.service';
+import { revokePendingInvitations } from '../auth/services/invitation-token.service';
 import { asyncHandler } from '@api/middlewares/async.handler';
 import { sendMail } from '@api/utils/mailer';
 import logger from '@api/utils/logger';
@@ -293,6 +295,8 @@ router.put(
       });
     }
 
+    let roleChanged = false;
+
     // Role escalation restrictions
     if (role) {
       // CLINIC_ADMIN cannot escalate to SUPER_ADMIN or CLINIC_ADMIN
@@ -319,12 +323,30 @@ router.put(
         });
       }
 
+      if (role !== user.role) {
+        roleChanged = true;
+        user.roleVersion = (user.roleVersion ?? 0) + 1;
+        user.roleChangedAt = new Date();
+        user.invitationTokenHash = undefined;
+        user.invitationTokenExpiresAt = undefined;
+      }
+
       user.role = role;
     }
 
     if (fullName) user.fullName = fullName;
 
     await user.save();
+
+    if (roleChanged) {
+      await revokePendingInvitations(String(user._id), 'role_changed', {
+        clearUserFields: false,
+      });
+      await RefreshTokenModel.deleteMany({ userId: id });
+      if (typeof tokenDenylist.setUserInvalidatedAt === 'function') {
+        await tokenDenylist.setUserInvalidatedAt(String(user._id), Math.floor(Date.now() / 1000));
+      }
+    }
 
     logger.info(
       { userId: id, updatedBy: requestingUser.userId, changes: req.body },
@@ -392,10 +414,18 @@ router.delete(
 
     // Deactivate user
     user.isActive = false;
+    user.invitationTokenHash = undefined;
+    user.invitationTokenExpiresAt = undefined;
     await user.save();
 
-    // Invalidate all active tokens for the user
+    // Invalidate all active tokens and pending invitations for the user
+    await revokePendingInvitations(String(user._id), 'user_deactivated', {
+      clearUserFields: false,
+    });
     await RefreshTokenModel.deleteMany({ userId: id });
+    if (typeof tokenDenylist.setUserInvalidatedAt === 'function') {
+      await tokenDenylist.setUserInvalidatedAt(String(user._id), Math.floor(Date.now() / 1000));
+    }
 
     logger.info(
       { userId: id, deactivatedBy: requestingUser.userId },

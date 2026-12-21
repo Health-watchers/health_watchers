@@ -39,6 +39,8 @@ function assertHex64(name: string, value: unknown): string {
   return value;
 }
 
+import { getRawEnvRecord } from '@api/config/env';
+
 async function defaultClient(region: string): Promise<SecretsManagerClientLike> {
   // Imported lazily so the SDK is only loaded when actually needed.
   const { SecretsManagerClient } = await import('@aws-sdk/client-secrets-manager');
@@ -50,7 +52,7 @@ async function defaultClient(region: string): Promise<SecretsManagerClientLike> 
  * Safe to call multiple times; returns early when the key is already set.
  */
 export async function loadFieldEncryptionSecrets(options: LoadSecretsOptions = {}): Promise<void> {
-  const env = options.env ?? process.env;
+  const env = options.env ?? getRawEnvRecord();
   const logger = options.logger ?? console;
 
   // 1. Environment injection wins (existing deployment model).

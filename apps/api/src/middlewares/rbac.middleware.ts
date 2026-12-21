@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppRole } from '@api/types/express';
-import { PERMISSIONS, Permission } from '@health-watchers/types';
+import { Permission } from '@health-watchers/types';
+import { resolveRolePermission } from '@api/modules/rbac';
 
 export const Roles = {
   PATIENT: 'PATIENT' as AppRole,
@@ -40,9 +41,7 @@ export const authorize = (allowedRoles: AppRole[]) => {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const effectiveRole = resolveEffectiveRole(req);
-
-    if (!effectiveRole || !allowedRoles.includes(effectiveRole)) {
+    if (!resolveRolePermission(req.user.role, allowedRoles)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
@@ -56,10 +55,7 @@ export const requirePermission = (permission: Permission) => {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const allowedRoles = PERMISSIONS[permission] as AppRole[];
-    const effectiveRole = resolveEffectiveRole(req);
-
-    if (!allowedRoles || !effectiveRole || !allowedRoles.includes(effectiveRole)) {
+    if (!resolveRolePermission(req.user.role, permission)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
 
@@ -91,7 +87,7 @@ export const requireCdsRuleAuthor = (
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
-  if (!CDS_RULE_AUTHOR_ROLES.includes(req.user.role)) {
+  if (!resolveRolePermission(req.user.role, CDS_RULE_AUTHOR_ROLES)) {
     return res.status(403).json({ error: 'Forbidden' });
   }
 

@@ -9,6 +9,7 @@ import { Request, Response, NextFunction } from 'express';
 import zlib from 'zlib';
 import { PassThrough, Transform } from 'stream';
 
+import { env } from '@api/config/env';
 export interface CompressionConfig {
   /** Compression level (0-9). Default: 6 */
   level: number;
@@ -21,9 +22,9 @@ export interface CompressionConfig {
 }
 
 const DEFAULT_CONFIG: CompressionConfig = {
-  level: parseInt(process.env.COMPRESSION_LEVEL ?? '6', 10),
-  threshold: parseInt(process.env.COMPRESSION_THRESHOLD ?? '1024', 10),
-  enableMonitoring: process.env.COMPRESSION_MONITORING !== 'false',
+  level: parseInt(env.COMPRESSION_LEVEL ?? '6', 10),
+  threshold: parseInt(env.COMPRESSION_THRESHOLD ?? '1024', 10),
+  enableMonitoring: env.COMPRESSION_MONITORING !== 'false',
   skipContentTypes: [
     'image/',
     'application/pdf',

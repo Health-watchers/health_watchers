@@ -134,10 +134,12 @@ import cdnHealthRouter from '../../routes/cdn/cdn-health';
 import researchRouter from '../../modules/research/research.routes';
 import encounterLazyLoadRouter from '../../modules/encounters/encounter-lazy-load.routes';
 import medicationHistoryRouter from '../../modules/medications/medication-history.routes';
+import medicationReconciliationRouter from '../../modules/medications/medication-reconciliation.routes';
 import dexTradeRouter from '../../modules/payments/dex/dex-trade.routes';
 
+import { env } from '@api/config/env';
 // Standard AI body size limit — configurable via AI_REQUEST_BODY_SIZE
-const aiLimit = process.env.AI_REQUEST_BODY_SIZE ?? '50kb';
+const aiLimit = env.AI_REQUEST_BODY_SIZE ?? '50kb';
 
 export const v1Router = Router();
 
@@ -190,6 +192,8 @@ v1Router.use('/portal', portalRoutes);
 v1Router.use('/portal', healthLogRouter);
 // Portal medication history (#1427) — patient self-service prescription & refill access
 v1Router.use('/portal/medications', medicationHistoryRouter);
+// Medication reconciliation (#2031) — clinic-scoped medication list & reconciliation
+v1Router.use('/medications', medicationReconciliationRouter);
 v1Router.use('/schedules', scheduleRoutes);
 v1Router.use('/provider-scheduling', providerSchedulingRoutes);
 v1Router.use('/cds', cdsRoutes);

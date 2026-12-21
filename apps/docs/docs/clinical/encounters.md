@@ -52,6 +52,16 @@ Tests mock the repository rather than the database. See `CONTRIBUTING.md` for th
 3. Notes written by a supervised clinician can be sent for co-signature (`request-cosign` → `cosign` / `reject-cosign`).
 4. Closing the encounter with CPT codes makes it available to [billing](/payments/billing) as an unbilled encounter.
 
+## Encounter timeline empty states
+
+The encounter timeline views in the web app render an explicit empty state whenever a patient has no timeline entries (for example, a new patient with no recorded encounters). Instead of showing an indefinite loading indicator or a blank panel, the timeline displays a clear "no timeline entries" message once the request completes with an empty result.
+
+- The empty state is shown only after loading has finished and the result set is confirmed empty; it is never shown while data is still loading.
+- Failed requests show an error state with a retry action rather than the empty state, so an outage is not mistaken for "no data".
+- Empty-state copy contains no patient-identifying information and no internal identifiers.
+- The same behavior applies to every timeline view (patient encounter history and encounter detail timeline) so the experience is consistent.
+=======
+
 ## Key endpoints
 
 | Method | Path | Roles |

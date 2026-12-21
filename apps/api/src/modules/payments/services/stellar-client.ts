@@ -3,6 +3,7 @@ import { config } from '@health-watchers/config';
 import { getRequestId } from '@api/utils/request-id';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 /**
  * Stellar Service Client
  *
@@ -130,7 +131,7 @@ class StellarClient {
   async getBalance(
     publicKey: string
   ): Promise<{ balance: string; usdcBalance: string | null; transactions: unknown[] }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.get(`/balance/${publicKey}`, {
       headers: { Authorization: `Bearer ${secret}` },
     });
@@ -145,7 +146,7 @@ class StellarClient {
     publicKey: string,
     usdcIssuer: string
   ): Promise<{ created?: boolean; alreadyExists?: boolean; hash?: string; dryRun?: boolean }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       '/trustline/usdc',
       { publicKey, usdcIssuer },
@@ -159,7 +160,7 @@ class StellarClient {
    * Calls the stellar-service POST /fund endpoint
    */
   async fundAccount(publicKey: string): Promise<{ funded: boolean; hash?: string }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       '/fund',
       { publicKey },
@@ -176,7 +177,7 @@ class StellarClient {
     fromPublicKey: string,
     toPublicKey: string
   ): Promise<{ transferred: boolean; amount?: string; hash?: string }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       '/transfer',
       { fromPublicKey, toPublicKey },
@@ -216,7 +217,7 @@ class StellarClient {
     amount: string,
     memo: string
   ): Promise<{ transactionHash: string; dryRun?: boolean }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       '/refund',
       { toPublicKey, amount, memo },
@@ -233,7 +234,7 @@ class StellarClient {
     name: string,
     digest: string
   ): Promise<{ transactionHash: string; ledger?: number; dryRun?: boolean }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       '/anchor',
       { name, digest },
@@ -249,7 +250,7 @@ class StellarClient {
   async sponsorFeeBump(
     innerXdr: string
   ): Promise<{ xdr: string; hash: string; feeStroops: number }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       '/fee-bump',
       { innerXdr },
@@ -270,7 +271,7 @@ class StellarClient {
     claimableUntil: string;
     memo?: string;
   }): Promise<{ balanceId: string; txHash?: string; dryRun?: boolean }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post('/claimable-balance', params, {
       headers: { Authorization: `Bearer ${secret}` },
     });
@@ -282,7 +283,7 @@ class StellarClient {
    * Calls the stellar-service POST /claimable-balance/:balanceId/claim endpoint
    */
   async claimBalance(balanceId: string): Promise<{ txHash: string; dryRun?: boolean }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       `/claimable-balance/${encodeURIComponent(balanceId)}/claim`,
       {},
@@ -296,7 +297,7 @@ class StellarClient {
    * Calls the stellar-service POST /claimable-balance/:balanceId/reclaim endpoint
    */
   async reclaimBalance(balanceId: string): Promise<{ txHash: string; dryRun?: boolean }> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.post(
       `/claimable-balance/${encodeURIComponent(balanceId)}/reclaim`,
       {},
@@ -330,7 +331,7 @@ class StellarClient {
     destinationAssetIssuer?: string;
     destinationAmount: string;
   }): Promise<any[]> {
-    const secret = process.env.STELLAR_SERVICE_SECRET;
+    const secret = env.STELLAR_SERVICE_SECRET;
     const response = await this.client.get('/paths', {
       params,
       headers: { Authorization: `Bearer ${secret}` },

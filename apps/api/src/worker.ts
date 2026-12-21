@@ -5,6 +5,7 @@ import './config/env'; // must be second — validates env vars
 import mongoose from 'mongoose';
 import { connectDB } from './config/db';
 import { startJobScheduler, stopJobScheduler, JOB_DEFINITIONS } from './jobs';
+import { initSocketEmitter, closeSocket } from './realtime/socket';
 import logger from './utils/logger';
 
 /**
@@ -25,6 +26,14 @@ async function startWorker(): Promise<void> {
     await connectDB();
     logger.info('✅ Database connected');
 
+    const emitter = initSocketEmitter();
+    logger.info(
+      { enabled: Boolean(emitter) },
+      emitter
+        ? '✅ Socket.IO Redis emitter initialized'
+        : 'ℹ️ Socket.IO Redis emitter skipped (REDIS_URL not configured)'
+    );
+
     await startJobScheduler();
     logger.info({ jobs: JOB_DEFINITIONS.map((j) => j.name) }, '✅ Job scheduler started');
 
@@ -32,6 +41,7 @@ async function startWorker(): Promise<void> {
       logger.info(`${signal} received — stopping job scheduler`);
       try {
         await stopJobScheduler();
+        await closeSocket();
         await mongoose.connection.close();
         logger.info('✅ Worker stopped gracefully');
         process.exit(0);

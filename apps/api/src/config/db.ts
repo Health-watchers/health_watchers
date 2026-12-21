@@ -3,13 +3,14 @@ import { Gauge } from 'prom-client';
 import { config } from '@health-watchers/config';
 import logger from '../utils/logger';
 
+import { env } from './env';
 const MAX_RETRIES = 5;
 const BASE_DELAY_MS = 1_000;
-const MAX_POOL = parsePositiveInt(process.env.MONGODB_POOL_SIZE, 10);
-const MIN_POOL = Math.min(parsePositiveInt(process.env.MONGODB_MIN_POOL_SIZE, 2), MAX_POOL);
-const POOL_WARN_THRESHOLD = parseFloat(process.env.MONGODB_POOL_WARN_THRESHOLD ?? '0.8');
-const POOL_CRITICAL_THRESHOLD = parseFloat(process.env.MONGODB_POOL_CRITICAL_THRESHOLD ?? '0.95');
-const MONITOR_INTERVAL_MS = parsePositiveInt(process.env.MONGODB_MONITOR_INTERVAL_MS, 30_000);
+const MAX_POOL = parsePositiveInt(env.MONGODB_POOL_SIZE, 10);
+const MIN_POOL = Math.min(parsePositiveInt(env.MONGODB_MIN_POOL_SIZE, 2), MAX_POOL);
+const POOL_WARN_THRESHOLD = parseFloat(env.MONGODB_POOL_WARN_THRESHOLD ?? '0.8');
+const POOL_CRITICAL_THRESHOLD = parseFloat(env.MONGODB_POOL_CRITICAL_THRESHOLD ?? '0.95');
+const MONITOR_INTERVAL_MS = parsePositiveInt(env.MONGODB_MONITOR_INTERVAL_MS, 30_000);
 
 /**
  * Connection pool options.
@@ -24,15 +25,15 @@ const MONITOR_INTERVAL_MS = parsePositiveInt(process.env.MONGODB_MONITOR_INTERVA
 const POOL_OPTIONS = {
   maxPoolSize: MAX_POOL,
   minPoolSize: MIN_POOL,
-  maxConnecting: parsePositiveInt(process.env.MONGODB_MAX_CONNECTING, 2),
+  maxConnecting: parsePositiveInt(env.MONGODB_MAX_CONNECTING, 2),
   serverSelectionTimeoutMS: parsePositiveInt(
-    process.env.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
+    env.MONGODB_SERVER_SELECTION_TIMEOUT_MS,
     5_000
   ),
-  socketTimeoutMS: parsePositiveInt(process.env.MONGODB_SOCKET_TIMEOUT_MS, 45_000),
-  connectTimeoutMS: parsePositiveInt(process.env.MONGODB_CONNECT_TIMEOUT_MS, 10_000),
-  heartbeatFrequencyMS: parsePositiveInt(process.env.MONGODB_HEARTBEAT_FREQUENCY_MS, 10_000),
-  waitQueueTimeoutMS: parsePositiveInt(process.env.MONGODB_WAIT_QUEUE_TIMEOUT_MS, 5_000),
+  socketTimeoutMS: parsePositiveInt(env.MONGODB_SOCKET_TIMEOUT_MS, 45_000),
+  connectTimeoutMS: parsePositiveInt(env.MONGODB_CONNECT_TIMEOUT_MS, 10_000),
+  heartbeatFrequencyMS: parsePositiveInt(env.MONGODB_HEARTBEAT_FREQUENCY_MS, 10_000),
+  waitQueueTimeoutMS: parsePositiveInt(env.MONGODB_WAIT_QUEUE_TIMEOUT_MS, 5_000),
 };
 
 // ── Prometheus pool metrics ───────────────────────────────────────────────────

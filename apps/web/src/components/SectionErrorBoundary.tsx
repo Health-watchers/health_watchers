@@ -3,6 +3,7 @@
 import React, { Component, ReactNode } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { webConfig } from '@/lib/config';
 
 interface Props {
   children: ReactNode;
@@ -46,7 +47,7 @@ export class SectionErrorBoundary extends Component<Props, State> {
 
     this.props.onError?.(error, errorInfo);
 
-    if (process.env.NODE_ENV === 'development') {
+    if (webConfig.isDev()) {
       console.warn('Section error boundary caught:', error, errorInfo);
     }
   }

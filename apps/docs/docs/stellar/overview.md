@@ -165,8 +165,8 @@ curl https://horizon.stellar.org/accounts/YOUR_PUBLIC_KEY
 
 ## See Also
 
-- [Recurring Billing](./recurring-billing.md)
-- [Payment Flow](./payment-flow.md)
+- [Recurring Billing](#recurring-billing) & [Stellar Payments](../payments/stellar-payments.md)
+- [Payment Flow](#payment-flow)
 - [Payment Lifecycle Diagrams](./payment-lifecycle.md)
-- [Wallet Setup](./wallet-setup.md)
+- [Wallet Setup](#wallet-setup)
 - [Stellar Documentation](https://developers.stellar.org/)

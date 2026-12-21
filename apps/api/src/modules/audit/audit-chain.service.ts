@@ -19,6 +19,7 @@ import { createNotification } from '../notifications/notification.service';
 import { stellarClient } from '../payments/services/stellar-client';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 export type ChainBreakReason =
   | 'HASH_MISMATCH' // entry contents no longer match its stored hash
   | 'PREV_HASH_MISMATCH' // entry does not link to the previous entry's hash
@@ -220,7 +221,7 @@ export function computeHeadsRoot(heads: { chainId: string; seq: number; hash: st
  * `AUDIT_CHAIN_STELLAR_ANCHOR=true`; one anchor per UTC day.
  */
 export async function anchorChainHeads(now: Date = new Date()) {
-  if (process.env.AUDIT_CHAIN_STELLAR_ANCHOR !== 'true') return null;
+  if (env.AUDIT_CHAIN_STELLAR_ANCHOR !== 'true') return null;
 
   const anchorDate = now.toISOString().slice(0, 10);
   if (await AuditChainAnchorModel.exists({ anchorDate, status: 'ANCHORED' })) return null;

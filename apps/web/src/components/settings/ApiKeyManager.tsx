@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Button, Card, CardHeader, CardTitle, CardContent } from '@/components/ui';
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+import { apiV1Fetch } from '@/lib/api';
 
 const ALL_SCOPES = [
   'patients:read',
@@ -25,6 +24,10 @@ interface ApiKey {
   isActive: boolean;
   lastUsedAt?: string;
   expiresAt?: string;
+  previousKeyExpiresAt?: string | null;
+  inRotationGrace?: boolean;
+  lastRotatedAt?: string;
+  rotationCount?: number;
   createdAt: string;
 }
 
@@ -34,7 +37,16 @@ interface NewKeyResult {
   key: string;
   prefix: string;
   scopes: Scope[];
+  previousKeyExpiresAt?: string | null;
+  rotated?: boolean;
 }
+
+const GRACE_PERIOD_OPTIONS = [
+  { label: '24 hours (recommended)', hours: 24 },
+  { label: '1 hour', hours: 1 },
+  { label: '72 hours', hours: 72 },
+  { label: 'Immediate cutover (0h)', hours: 0 },
+] as const;
 
 export default function ApiKeyManager() {
   const [keys, setKeys] = useState<ApiKey[]>([]);
@@ -43,22 +55,18 @@ export default function ApiKeyManager() {
   const [showForm, setShowForm] = useState(false);
   const [newKeyResult, setNewKeyResult] = useState<NewKeyResult | null>(null);
   const [copied, setCopied] = useState(false);
+  const [rotatingId, setRotatingId] = useState<string | null>(null);
+  const [gracePeriodHours, setGracePeriodHours] = useState<number>(24);
 
   // Form state
   const [name, setName] = useState('');
   const [selectedScopes, setSelectedScopes] = useState<Scope[]>([]);
   const [expiresAt, setExpiresAt] = useState('');
 
-  const getToken = () =>
-    typeof window !== 'undefined' ? localStorage.getItem('accessToken') || '' : '';
-
   const fetchKeys = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/api-keys`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
-      const json = await res.json();
+      const json = await apiV1Fetch('/api-keys');
       if (json.status === 'success') setKeys(json.data);
     } finally {
       setLoading(false);
@@ -80,16 +88,14 @@ export default function ApiKeyManager() {
     if (!name.trim() || selectedScopes.length === 0) return;
     setCreating(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/api-keys`, {
+      const json = await apiV1Fetch('/api-keys', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({
           name: name.trim(),
           scopes: selectedScopes,
           expiresAt: expiresAt || undefined,
         }),
       });
-      const json = await res.json();
       if (json.status === 'success') {
         setNewKeyResult(json.data);
         setShowForm(false);
@@ -103,11 +109,33 @@ export default function ApiKeyManager() {
     }
   };
 
+  const handleRotate = async (id: string, keyName: string) => {
+    const graceLabel =
+      gracePeriodHours > 0
+        ? `The previous key will stay valid for ${gracePeriodHours}h.`
+        : 'The previous key will be invalidated immediately.';
+    if (!confirm(`Rotate "${keyName}"? ${graceLabel}`)) return;
+    setRotatingId(id);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/api-keys/${id}/rotate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ gracePeriodHours }),
+      });
+      const json = await res.json();
+      if (json.status === 'success') {
+        setNewKeyResult({ ...json.data, rotated: true });
+        fetchKeys();
+      }
+    } finally {
+      setRotatingId(null);
+    }
+  };
+
   const handleRevoke = async (id: string) => {
     if (!confirm('Revoke this API key? This cannot be undone.')) return;
-    await fetch(`${API_BASE}/api/v1/api-keys/${id}`, {
+    await apiV1Fetch(`/api-keys/${id}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${getToken()}` },
     });
     fetchKeys();
   };
@@ -125,8 +153,19 @@ export default function ApiKeyManager() {
       {newKeyResult && (
         <div className="rounded-lg border border-yellow-300 bg-yellow-50 p-4">
           <p className="mb-1 text-sm font-semibold text-yellow-800">
-            Save your API key — it will only be shown once.
+            {newKeyResult.rotated
+              ? 'API key rotated — save your new key, it will only be shown once.'
+              : 'Save your API key — it will only be shown once.'}
           </p>
+          {newKeyResult.rotated && (
+            <p className="mb-2 text-xs text-yellow-800">
+              {newKeyResult.previousKeyExpiresAt
+                ? `Dual-key grace window active: the previous key remains valid until ${new Date(
+                    newKeyResult.previousKeyExpiresAt
+                  ).toLocaleString()} (all old-key requests are audit logged).`
+                : 'Immediate cutover applied: the previous key is no longer valid.'}
+            </p>
+          )}
           <div className="mt-2 flex items-center gap-3">
             <code className="flex-1 break-all rounded bg-yellow-100 px-3 py-2 font-mono text-xs text-yellow-900">
               {newKeyResult.key}
@@ -143,17 +182,34 @@ export default function ApiKeyManager() {
 
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle>API Keys</CardTitle>
-            <Button
-              size="sm"
-              onClick={() => {
-                setShowForm((v) => !v);
-                setNewKeyResult(null);
-              }}
-            >
-              {showForm ? 'Cancel' : '+ New API Key'}
-            </Button>
+            <div className="flex items-center gap-3">
+              <label className="text-secondary-600 flex items-center gap-2 text-xs">
+                <span>Rotation grace:</span>
+                <select
+                  aria-label="Rotation grace period"
+                  className="border-secondary-300 rounded-md border bg-white px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  value={gracePeriodHours}
+                  onChange={(e) => setGracePeriodHours(Number(e.target.value))}
+                >
+                  {GRACE_PERIOD_OPTIONS.map((opt) => (
+                    <option key={opt.hours} value={opt.hours}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setShowForm((v) => !v);
+                  setNewKeyResult(null);
+                }}
+              >
+                {showForm ? 'Cancel' : '+ New API Key'}
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -241,7 +297,9 @@ export default function ApiKeyManager() {
                   {keys.map((k) => (
                     <tr key={k._id} className="py-2">
                       <td className="text-secondary-900 py-3 pr-4 font-medium">{k.name}</td>
-                      <td className="text-secondary-600 py-3 pr-4 font-mono">hw_{k.prefix}…</td>
+                      <td className="text-secondary-600 py-3 pr-4 font-mono">
+                        {k.prefix.startsWith('hw_') ? k.prefix : `hw_${k.prefix}`}…
+                      </td>
                       <td className="py-3 pr-4">
                         <div className="flex flex-wrap gap-1">
                           {k.scopes.map((s) => (
@@ -261,19 +319,36 @@ export default function ApiKeyManager() {
                         {k.expiresAt ? new Date(k.expiresAt).toLocaleDateString() : 'Never'}
                       </td>
                       <td className="py-3 pr-4">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                            k.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
-                          }`}
-                        >
-                          {k.isActive ? 'Active' : 'Revoked'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                              k.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+                            }`}
+                          >
+                            {k.isActive ? 'Active' : 'Revoked'}
+                          </span>
+                          {k.isActive && k.inRotationGrace && k.previousKeyExpiresAt && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                              Old key expires {new Date(k.previousKeyExpiresAt).toLocaleString()}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3">
                         {k.isActive && (
-                          <Button size="sm" variant="danger" onClick={() => handleRevoke(k._id)}>
-                            Revoke
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={rotatingId === k._id}
+                              onClick={() => handleRotate(k._id, k.name)}
+                            >
+                              {rotatingId === k._id ? 'Rotating…' : 'Rotate'}
+                            </Button>
+                            <Button size="sm" variant="danger" onClick={() => handleRevoke(k._id)}>
+                              Revoke
+                            </Button>
+                          </div>
                         )}
                       </td>
                     </tr>
