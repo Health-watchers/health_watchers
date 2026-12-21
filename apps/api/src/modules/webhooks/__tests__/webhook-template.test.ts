@@ -35,6 +35,22 @@ describe('applyTemplate', () => {
     expect(out.level).toBe('high');
   });
 
+  it('does not traverse the prototype chain via __proto__/constructor/prototype', () => {
+    const out = applyTemplate(
+      {
+        viaProto: '{{data.__proto__.constructor}}',
+        viaCtor: '{{data.constructor.prototype}}',
+        ctxProto: '{{__proto__.toString}}',
+      },
+      ctx
+    );
+    // Same failure mode as any other unknown path: empty string, not the
+    // traversed value and not a thrown error.
+    expect(out.viaProto).toBe('');
+    expect(out.viaCtor).toBe('');
+    expect(out.ctxProto).toBe('');
+  });
+
   it('renders unknown paths as empty string', () => {
     const out = applyTemplate({ x: '{{data.missing.deep}}' }, ctx);
     expect(out.x).toBe('');
