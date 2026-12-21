@@ -75,4 +75,11 @@ export async function down(db: Db): Promise<void> {
     .collection('surveys')
     .dropIndex('clinicId_1_completedAt_1')
     .catch(() => {});
+
+  // Revert the backfilled fields from up(), so reversing this migration
+  // restores pre-migration document shape, not just the index set.
+  await db.collection('surveys').updateMany(
+    {},
+    { $unset: { assignedAt: '', questions: '', responses: '' } },
+  );
 }

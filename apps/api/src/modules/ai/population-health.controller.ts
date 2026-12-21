@@ -13,6 +13,7 @@ import {
 import { PopulationHealthModel } from './population-health.model';
 import { EncounterModel } from '../encounters/encounter.model';
 import logger from '../../utils/logger';
+import { neutralizeCsvFormula } from '../../utils/csv-formula-guard';
 
 const router = Router();
 
@@ -37,7 +38,7 @@ function parseCohortFilters(req: Request): CohortFilters {
 }
 
 function csvEscape(value: unknown): string {
-  const str = value === null || value === undefined ? '' : String(value);
+  const str = neutralizeCsvFormula(value === null || value === undefined ? '' : String(value));
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
