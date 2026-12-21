@@ -1,7 +1,6 @@
 import baseConfig from '@health-watchers/config/eslint-config';
 import nextPlugin from '@next/eslint-plugin-next';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
-import pluginReact from 'eslint-plugin-react';
 
 export default [
   ...baseConfig,
