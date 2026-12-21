@@ -209,7 +209,7 @@ router.get(
     }
 
     try {
-      const downloadUrl = await getDownloadUrl(attachment.storageKey, { expiresIn: 15 * 60 });
+      const downloadUrl = await getDownloadUrl(attachment.storageKey, 15 * 60);
 
       await AuditLogModel.create({
         action: 'ATTACHMENT_DOWNLOAD',

@@ -762,7 +762,23 @@ appointmentRoutes.put(
       const updated = await withOutboxTransaction(async (session, emit) => {
         const doc = await AppointmentModel.findOneAndUpdate(
           { _id: req.params.id, clinicId },
-          { scheduledAt: newStart, duration: newDuration, type, status, chiefComplaint, notes, encounterId },
+          {
+            scheduledAt: newStart,
+            duration: newDuration,
+            type,
+            status,
+            chiefComplaint,
+            notes,
+            encounterId,
+            // #2096 — reminderSent24h/1h are one-shot flags the reminder job
+            // never clears once set. Without resetting them here, a reschedule
+            // whose new time still falls inside the already-fired window
+            // (e.g. moved from 20h out to 23h out, both inside the 24h bucket)
+            // leaves the patient/doctor with no reminder at all for the new
+            // time, since the cron's query only ever looks at the flag, not
+            // whether scheduledAt itself changed since it was set.
+            ...(rescheduled ? { reminderSent24h: false, reminderSent1h: false } : {}),
+          },
           { new: true, runValidators: true, session },
         ).lean();
         if (!doc) return doc;

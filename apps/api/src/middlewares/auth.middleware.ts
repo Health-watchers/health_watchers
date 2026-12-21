@@ -27,7 +27,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       401,
       'Unauthorized',
       ApiErrorCode.UNAUTHORIZED,
-      'Missing or invalid Authorization header'
+      'Missing or invalid Authorization header',
+      { requestId: req.requestId }
     );
     return;
   }
@@ -53,7 +54,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       401,
       'Unauthorized',
       ApiErrorCode.INVALID_TOKEN,
-      messageMap[result.error ?? ''] ?? 'Invalid token'
+      messageMap[result.error ?? ''] ?? 'Invalid token',
+      { requestId: req.requestId }
     );
     return;
   }
@@ -63,7 +65,9 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
   // Denylist check — token-level (logout / compromised token)
   if (payload.jti) {
     if (await isDenylisted(payload.jti)) {
-      sendApiError(res, 401, 'Unauthorized', ApiErrorCode.INVALID_TOKEN, 'Token has been revoked');
+      sendApiError(res, 401, 'Unauthorized', ApiErrorCode.INVALID_TOKEN, 'Token has been revoked', {
+        requestId: req.requestId,
+      });
       return;
     }
   }
@@ -76,7 +80,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       401,
       'Unauthorized',
       ApiErrorCode.INVALID_TOKEN,
-      'Token has been invalidated — please log in again'
+      'Token has been invalidated — please log in again',
+      { requestId: req.requestId }
     );
     return;
   }
@@ -92,7 +97,9 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     });
 
     if (!user) {
-      sendApiError(res, 401, 'Unauthorized', ApiErrorCode.INVALID_TOKEN, 'User no longer exists');
+      sendApiError(res, 401, 'Unauthorized', ApiErrorCode.INVALID_TOKEN, 'User no longer exists', {
+        requestId: req.requestId,
+      });
       return;
     }
 
@@ -104,7 +111,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
           403,
           'Forbidden',
           ApiErrorCode.MFA_REQUIRED,
-          'Multi-factor authentication enrollment is required for this account'
+          'Multi-factor authentication enrollment is required for this account',
+          { requestId: req.requestId }
         );
         return;
       }
@@ -115,7 +123,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
         403,
         'Forbidden',
         ApiErrorCode.MFA_REQUIRED,
-        'Multi-factor authentication verification required'
+        'Multi-factor authentication verification required',
+        { requestId: req.requestId }
       );
       return;
     }
@@ -135,7 +144,9 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
 export function requireRoles(...roles: AppRole[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user || !roles.includes(req.user.role)) {
-      sendApiError(res, 403, 'Forbidden', ApiErrorCode.FORBIDDEN, 'Insufficient permissions');
+      sendApiError(res, 403, 'Forbidden', ApiErrorCode.FORBIDDEN, 'Insufficient permissions', {
+        requestId: req.requestId,
+      });
       return;
     }
     return next();
