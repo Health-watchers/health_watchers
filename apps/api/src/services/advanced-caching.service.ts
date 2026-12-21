@@ -14,6 +14,7 @@ export interface CacheConfig {
 export interface CacheEntry<T = unknown> {
   value: T;
   timestamp: number;
+  expiresAt?: number;
   hits: number;
   size: number;
   compressed?: boolean;
@@ -35,6 +36,7 @@ const COMPRESSION_THRESHOLD = 1024; // Compress values > 1KB
 export class AdvancedCachingService {
   private cache: Map<string, CacheEntry> = new Map();
   private stampedeLocks: Map<string, number> = new Map();
+  private inFlight: Map<string, Promise<unknown>> = new Map();
   private compressionStats = {
     compressed: 0,
     uncompressed: 0,
@@ -45,6 +47,11 @@ export class AdvancedCachingService {
   async get<T>(key: string): Promise<T | null> {
     const entry = this.cache.get(key);
     if (!entry) {
+      return null;
+    }
+
+    if (entry.expiresAt !== undefined && Date.now() >= entry.expiresAt) {
+      this.cache.delete(key);
       return null;
     }
 
@@ -95,9 +102,11 @@ export class AdvancedCachingService {
         }
       }
 
+      const now = Date.now();
       this.cache.set(key, {
         value: finalValue,
-        timestamp: Date.now(),
+        timestamp: now,
+        ...(config.ttlSeconds > 0 ? { expiresAt: now + config.ttlSeconds * 1000 } : {}),
         hits: 0,
         size,
         compressed,
@@ -122,41 +131,49 @@ export class AdvancedCachingService {
       return cached;
     }
 
+    // Singleflight coalescing: share the exact in-flight loader promise across all
+    // concurrent misses for the same key so slow loaders never trigger duplicate work.
+    const existingFlight = this.inFlight.get(key) as Promise<T> | undefined;
+    if (existingFlight) {
+      return existingFlight;
+    }
+
     const lockKey = STAMPED_LOCK_PREFIX + key;
     const stampedeLockMs = config.stampedeLockMs ?? DEFAULT_STAMPED_LOCK_MS;
     const now = Date.now();
-
-    // Check if another request is already loading
     const lockTime = this.stampedeLocks.get(lockKey);
-    if (lockTime && now - lockTime < stampedeLockMs) {
-      // Wait briefly for the other request to complete
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const retried = await this.get<T>(key);
-      if (retried !== null) {
-        return retried;
-      }
+    if (lockTime && now - lockTime >= stampedeLockMs) {
+      this.stampedeLocks.delete(lockKey);
     }
 
-    // Set lock and load value
     this.stampedeLocks.set(lockKey, now);
-    try {
-      const value = await loader();
-      await this.set(key, value, config);
-      return value;
-    } catch (err) {
-      this.stampedeLocks.delete(lockKey);
-      throw err;
-    }
+    const flight = (async () => {
+      try {
+        const value = await loader();
+        await this.set(key, value, config);
+        return value;
+      } finally {
+        this.stampedeLocks.delete(lockKey);
+        if (this.inFlight.get(key) === flight) {
+          this.inFlight.delete(key);
+        }
+      }
+    })();
+
+    this.inFlight.set(key, flight);
+    return flight;
   }
 
   delete(key: string): boolean {
     this.stampedeLocks.delete(STAMPED_LOCK_PREFIX + key);
+    this.inFlight.delete(key);
     return this.cache.delete(key);
   }
 
   clear(): void {
     this.cache.clear();
     this.stampedeLocks.clear();
+    this.inFlight.clear();
     logger.info('[cache] Cache cleared');
   }
 

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, Input, Toast, PageWrapper, Badge } from '@/components/ui';
+import { csrfHeader } from '@/lib/api';
 
 interface APIKey {
   _id: string;
@@ -32,7 +33,7 @@ export default function APIKeysPage() {
   const fetchAPIKeys = async () => {
     try {
       const response = await fetch('/api/v1/settings/api-keys', {
-        headers: { Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}` },
+        credentials: 'include',
       });
       if (response.ok) {
         const data = await response.json();
@@ -59,9 +60,10 @@ export default function APIKeysPage() {
     try {
       const response = await fetch('/api/v1/settings/api-keys', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}`,
+          ...csrfHeader(),
         },
         body: JSON.stringify({ name: keyName }),
       });
@@ -97,7 +99,8 @@ export default function APIKeysPage() {
     try {
       const response = await fetch(`/api/v1/settings/api-keys/${keyId}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}` },
+        credentials: 'include',
+        headers: csrfHeader(),
       });
 
       if (!response.ok) {

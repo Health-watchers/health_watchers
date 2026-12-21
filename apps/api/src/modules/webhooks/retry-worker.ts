@@ -1,8 +1,7 @@
 import axios from 'axios';
 import logger from '@api/utils/logger';
 import { WebhookDeliveryModel, WebhookEventLogModel, type IWebhook } from './webhook.model';
-import { generateWebhookSignature } from './webhook.service';
-import { buildSignatureHeaders } from './webhook-signature';
+import { buildOutboundDeliveryHeaders } from './webhook.service';
 import { validateWebhookUrl } from '@api/utils/url-validator';
 import { logBlockedOutboundRequest } from '@api/utils/ssrf-audit';
 
@@ -76,24 +75,14 @@ export async function retryDelivery(deliveryId: string, webhook: IWebhook): Prom
   }
 
   const payloadString = JSON.stringify(delivery.payload);
-  const signed = buildSignatureHeaders(webhook.secret, payloadString);
-  const headers = {
-    'Content-Type': 'application/json',
-    'User-Agent': 'HealthWatchers-Webhooks/1',
-    'X-Webhook-Signature': generateWebhookSignature(webhook.secret, payloadString), // legacy
-    'X-Webhook-Timestamp': signed['x-webhook-timestamp'],
-    'X-Webhook-Signature-256': signed['x-webhook-signature'],
-    'X-Webhook-Id': String(delivery._id),
-    'X-Webhook-Event': delivery.event,
-    'X-Webhook-Attempt': String(delivery.attempts + 1),
-    ...(delivery.eventId ? { 'X-Webhook-Event-Id': delivery.eventId } : {}),
-  };
+  const headers = buildOutboundDeliveryHeaders(webhook.secret, payloadString, delivery);
   const startedAt = Date.now();
 
   try {
-    const response = await axios.post(delivery.url, delivery.payload, {
+    const response = await axios.post(delivery.url, payloadString, {
       headers,
       timeout: 10000,
+      validateStatus: (s) => s >= 200 && s < 300,
     });
 
     delivery.status = 'delivered';
@@ -173,6 +162,21 @@ export async function processDueWebhookRetries(now: Date = new Date()): Promise<
   logger.info({ count: dueDeliveries.length }, 'Processing pending webhook retries');
 
   for (const delivery of dueDeliveries) {
+    // Atomically bump nextRetryAt lease so overlapping workers cannot dispatch
+    // the same pending delivery concurrently.
+    if (typeof WebhookDeliveryModel.findOneAndUpdate === 'function') {
+      const leased = await WebhookDeliveryModel.findOneAndUpdate(
+        {
+          _id: delivery._id,
+          status: 'pending',
+          nextRetryAt: { $lte: now },
+        },
+        { $set: { nextRetryAt: new Date(now.getTime() + 2 * 60_000) } },
+        { new: true }
+      );
+      if (!leased) continue;
+    }
+
     const webhook = await import('./webhook.model').then((m) =>
       m.WebhookModel.findById(delivery.webhookId)
     );

@@ -1,6 +1,6 @@
 import { Schema, Types, model, models } from 'mongoose';
 
-export type BatchPaymentStatus = 'pending' | 'submitted' | 'confirmed' | 'failed';
+export type BatchPaymentStatus = 'pending' | 'submitted' | 'confirmed' | 'failed' | 'cancelled';
 
 export interface PaymentInstruction {
   destination: string;
@@ -20,7 +20,10 @@ export interface IBatchPayment {
   txHash?: string;
   submittedAt?: Date;
   confirmedAt?: Date;
+  cancelledAt?: Date;
   failureReason?: string;
+  rolledBack?: boolean;
+  rolledBackAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -39,7 +42,7 @@ const batchPaymentSchema = new Schema<IBatchPayment>(
     ],
     status: {
       type: String,
-      enum: ['pending', 'submitted', 'confirmed', 'failed'],
+      enum: ['pending', 'submitted', 'confirmed', 'failed', 'cancelled'],
       required: true,
       default: 'pending',
       index: true,
@@ -49,7 +52,10 @@ const batchPaymentSchema = new Schema<IBatchPayment>(
     txHash: { type: String, required: false, index: true },
     submittedAt: { type: Date, required: false },
     confirmedAt: { type: Date, required: false },
+    cancelledAt: { type: Date, required: false },
     failureReason: { type: String, required: false },
+    rolledBack: { type: Boolean, required: false, default: false },
+    rolledBackAt: { type: Date, required: false },
   },
   {
     timestamps: true,

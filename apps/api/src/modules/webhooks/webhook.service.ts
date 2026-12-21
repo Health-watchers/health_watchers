@@ -64,6 +64,18 @@ function normaliseHeaders(h: Record<string, string>): Record<string, string> {
   return out;
 }
 
+/**
+ * Shared outbound header builder used by both initial delivery and retry workers
+ * so signature, timestamp, and delivery ID headers are always consistent.
+ */
+export function buildOutboundDeliveryHeaders(
+  secret: string,
+  bodyString: string,
+  delivery: IWebhookDelivery
+): Record<string, string> {
+  return normaliseHeaders(outboundHeaders(secret, bodyString, delivery));
+}
+
 export interface EnqueueOptions {
   isTest?: boolean;
   /** Skip the per-webhook rate limiter (used by the "send test" endpoint). */
@@ -188,6 +200,10 @@ export async function enqueueWebhookDelivery(
 }
 
 export async function executeDelivery(delivery: IWebhookDelivery, secret: string): Promise<void> {
+  if (delivery.status === 'delivered') {
+    return;
+  }
+
   const webhook = await WebhookModel.findById(delivery.webhookId);
   const maxAttempts = webhook?.retryConfig?.maxRetries ?? 3;
   const initialDelay = webhook?.retryConfig?.initialDelayMs ?? 1000;
@@ -217,11 +233,11 @@ export async function executeDelivery(delivery: IWebhookDelivery, secret: string
     }
 
     const bodyString = JSON.stringify(delivery.payload);
-    const headers = normaliseHeaders(outboundHeaders(secret, bodyString, delivery));
+    const headers = buildOutboundDeliveryHeaders(secret, bodyString, delivery);
     const startedAt = Date.now();
 
     try {
-      const response = await axios.post(delivery.url, delivery.payload, {
+      const response = await axios.post(delivery.url, bodyString, {
         headers,
         timeout: 10000,
         validateStatus: (s) => s >= 200 && s < 300,

@@ -1,7 +1,11 @@
 import { Request, Response, Router } from 'express';
 import { validateRequest } from '@api/middlewares/validate.middleware';
-import { authenticate } from '@api/middlewares/auth.middleware';
-import { loginAlertRevokeSchema } from './auth.validation';
+import { authenticate, requireRoles } from '@api/middlewares/auth.middleware';
+import {
+  acceptInvitationSchema,
+  loginAlertRevokeSchema,
+  revokeInvitationSchema,
+} from './auth.validation';
 import { ClinicModel } from '../clinics/clinic.model';
 import {
   ClinicSettingsModel,
@@ -13,6 +17,11 @@ import { signAccessToken, signRefreshToken, REFRESH_TOKEN_EXPIRY_MS } from './to
 import { auditLog } from '../audit/audit.service';
 import { setUserInvalidatedAt } from '@api/services/token-denylist.service';
 import { revokeSessionsForAlert } from './services/login-alert.service';
+import {
+  acceptInvitationSetup,
+  InvitationTokenError,
+  revokePendingInvitations,
+} from './services/invitation-token.service';
 import { passkeyRoutes } from './passkey.controller';
 import { loginRoutes } from './login.routes';
 import { refreshRoutes } from './refresh.routes';
@@ -219,5 +228,99 @@ router.post('/switch-clinic', authenticate, async (req: Request, res: Response) 
 });
 
 router.use('/passkeys', passkeyRoutes);
+
+/**
+ * POST /auth/invitations/accept
+ * Complete clinician account setup with a single-use invitation token.
+ */
+router.post(
+  '/invitations/accept',
+  validateRequest({ body: acceptInvitationSchema }),
+  async (req: Request, res: Response) => {
+    try {
+      const { token, newPassword, fullName } = req.body as {
+        token: string;
+        newPassword: string;
+        fullName?: string;
+      };
+      const result = await acceptInvitationSetup({
+        token,
+        newPassword,
+        ...(fullName !== undefined ? { fullName } : {}),
+      });
+
+      await auditLog(
+        {
+          action: 'INVITATION_ACCEPTED',
+          userId: result.userId,
+          clinicId: result.clinicId,
+          outcome: 'SUCCESS',
+          metadata: { role: result.role },
+        },
+        req
+      );
+
+      return res.json({ status: 'success', data: result });
+    } catch (err) {
+      if (err instanceof InvitationTokenError) {
+        return res.status(err.statusCode).json({
+          error: err.code,
+          message: err.message,
+        });
+      }
+      throw err;
+    }
+  }
+);
+
+/**
+ * POST /auth/invitations/revoke
+ * Revoke all pending invitation tokens for a clinician in the caller's clinic.
+ */
+router.post(
+  '/invitations/revoke',
+  authenticate,
+  requireRoles('CLINIC_ADMIN', 'SUPER_ADMIN'),
+  validateRequest({ body: revokeInvitationSchema }),
+  async (req: Request, res: Response) => {
+    const { userId, reason } = req.body as {
+      userId: string;
+      reason?: 'role_changed' | 'user_deactivated' | 'manual_revocation' | 'clinic_changed';
+    };
+
+    const target = await UserModel.findById(userId).select('clinicId role');
+    if (!target) {
+      return res.status(404).json({ error: 'NotFound', message: 'User not found' });
+    }
+
+    if (
+      req.user!.role === 'CLINIC_ADMIN' &&
+      String(target.clinicId) !== String(req.user!.clinicId)
+    ) {
+      return res.status(403).json({
+        error: 'Forbidden',
+        message: 'You can only revoke invitations for users in your clinic',
+      });
+    }
+
+    const { revokedCount } = await revokePendingInvitations(
+      userId,
+      reason ?? 'manual_revocation'
+    );
+
+    await auditLog(
+      {
+        action: 'INVITATION_REVOKED',
+        userId,
+        clinicId: String(target.clinicId),
+        outcome: 'SUCCESS',
+        metadata: { revokedBy: req.user!.userId, reason: reason ?? 'manual_revocation', revokedCount },
+      },
+      req
+    );
+
+    return res.json({ status: 'success', data: { userId, revokedCount } });
+  }
+);
 
 export const authRoutes = router;
