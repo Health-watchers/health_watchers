@@ -117,7 +117,7 @@ jobs:
             echo "Warning: proceeding with unauthenticated API baseline scan"
           fi
       - name: Run OWASP ZAP baseline scan (Web)
-        uses: zaproxy/action-baseline@v0.12.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           target: 'http://localhost:3000'
           rules_file_name: '.zap/rules.tsv'
@@ -127,7 +127,7 @@ jobs:
       - name: Run OWASP ZAP baseline scan (API - authenticated)
         env:
           DAST_API_TOKEN: ${{ steps.auth-context.outputs.token }}
-        uses: zaproxy/action-baseline@v0.12.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           target: 'http://localhost:3001/health'
           rules_file_name: '.zap/rules.tsv'
