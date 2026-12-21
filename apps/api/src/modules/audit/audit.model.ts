@@ -53,6 +53,8 @@ export type AuditAction =
   | 'API_KEY_ROTATE'
   | 'API_KEY_REVOKE'
   | 'API_KEY_UPDATE'
+  | 'API_KEY_GRACE_USE'
+  | 'API_KEY_GRACE_EXPIRED'
   | 'COMMUNICATION_LOG_CREATED'
   | 'COMMUNICATION_LOG_VIEWED'
   | 'ACCOUNT_LOCKED'
@@ -167,6 +169,8 @@ const auditLogSchema = new Schema<AuditLog>(
         'API_KEY_ROTATE',
         'API_KEY_REVOKE',
         'API_KEY_UPDATE',
+        'API_KEY_GRACE_USE',
+        'API_KEY_GRACE_EXPIRED',
         'COMMUNICATION_LOG_CREATED',
         'COMMUNICATION_LOG_VIEWED',
         'ACCOUNT_LOCKED',
