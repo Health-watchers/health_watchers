@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { AuditAction, AuditLogModel } from './audit.model';
 import logger from '../../utils/logger';
 import { extractRequestId } from '../../utils/request-id';
+import { correlationFields } from '../../utils/correlation';
 
 interface AuditLogParams {
   action: AuditAction;
@@ -39,7 +40,7 @@ export async function auditLog(params: AuditLogParams, req?: Request): Promise<v
       ? { ...params.metadata, emergencyAccessGrantId: emergencyGrantId }
       : params.metadata;
 
-    await AuditLogModel.create({
+    const created = await AuditLogModel.create({
       userId: params.userId ? new Types.ObjectId(params.userId) : undefined,
       clinicId: params.clinicId ? new Types.ObjectId(params.clinicId) : undefined,
       action: params.action,
@@ -53,6 +54,21 @@ export async function auditLog(params: AuditLogParams, req?: Request): Promise<v
       ...(emergencyAccess ? { emergencyAccess: true } : {}),
       timestamp: new Date(),
     });
+
+    // #2151: emit an application-log line carrying the audit id next to the
+    // request/trace ids so Grafana can pivot audit entry <-> logs <-> trace.
+    // Identifiers only: no userId, resourceId or metadata (PHI-safe).
+    const auditId = (created as { _id?: unknown } | undefined)?._id;
+    if (auditId) {
+      logger.info(
+        {
+          ...correlationFields({ auditId: String(auditId), requestId: requestId || undefined }),
+          action: params.action,
+          outcome: params.outcome || 'SUCCESS',
+        },
+        'audit event recorded'
+      );
+    }
   } catch (error) {
     // Log the error but don't throw - audit logging should not break the main flow
     logger.error({ err: error }, 'Failed to create audit log');

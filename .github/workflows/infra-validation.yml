@@ -13,6 +13,9 @@ on:
       - 'scripts/**'
       - 'monitoring/**'
       - 'docs/OBSERVABILITY.md'
+      - 'apps/api/src/utils/correlation.ts'
+      - 'apps/api/src/modules/audit/audit.service.ts'
+      - 'apps/api/src/modules/payments/services/payment-confirmation.service.ts'
       - '.github/workflows/infra-validation.yml'
   pull_request:
     branches: [main, develop]
@@ -22,6 +25,9 @@ on:
       - 'scripts/**'
       - 'monitoring/**'
       - 'docs/OBSERVABILITY.md'
+      - 'apps/api/src/utils/correlation.ts'
+      - 'apps/api/src/modules/audit/audit.service.ts'
+      - 'apps/api/src/modules/payments/services/payment-confirmation.service.ts'
       - '.github/workflows/infra-validation.yml'
 
 permissions:

@@ -103,6 +103,32 @@ logger.error({ requestId: getRequestId(), err }, 'Payment settlement failed');
 
 Audit log entries (`auditlogs` collection) also store `requestId`, so a single correlation ID lets you join an audit trail entry, an application log line, and a distributed trace for the same request.
 
+### End-to-end correlation dashboard
+
+The **Observability Correlation** Grafana dashboard (`monitoring/grafana/provisioning/dashboards/observability-correlation.json`,
+uid `hw-observability-correlation`, folder *Health Watchers*) joins four identifiers across application logs, traces and metrics:
+
+| ID | Source | Where it appears |
+|---|---|---|
+| `requestId` | `X-Request-ID` / `pino-http` | every request-scoped log line, audit log entries, error envelopes |
+| `traceId` | OpenTelemetry active span | request logs (`trace-id.middleware.ts`), `X-Trace-Id` response header, audit + payment log lines |
+| `auditId` | `AuditLog._id` | `audit event recorded` log line emitted by `AuditService.log` |
+| `paymentId` | `PaymentRecord._id` | `payment-confirmation-service: payment confirmed` log line |
+
+`apps/api/src/utils/correlation.ts` (`correlationFields()`) is the single place that assembles these fields, so a log line
+that records an audit entry or a payment automatically carries the request and trace it belongs to. Only opaque identifiers
+are added: no `userId`, `resourceId`, patient data, IP addresses or audit metadata.
+
+**Using it:** paste any one ID into its variable (they are regexes; `.*` means "any"). Every panel filters on all four, so
+entering a `paymentId` shows the payment line, and the *ID linkage* table lists the `requestId`/`traceId`/`auditId` seen with
+it. Copy the `requestId` into its variable to see the whole request, or click a `traceId` to open it in Jaeger
+(Loki derived field in `provisioning/datasources/loki.yml`).
+
+**Requirements:** a Loki datasource (`monitoring/grafana/provisioning/datasources/loki.yml`, `http://loki:3100`) fed with
+the API / stellar-service JSON logs, with stream labels `namespace` and `app`. Metrics panels use the Prometheus datasource
+(`uid: prometheus`). Validate changes with `npm run test:infra` (checks queries, variables, datasource UIDs, and that the
+application still emits the fields and messages the dashboard filters on).
+
 ## Distributed Tracing
 
 OpenTelemetry auto-instruments Express, MongoDB, and outbound HTTP calls (`src/tracing.ts`), so most spans require no manual code. Traces are exported via OTLP to `OTEL_EXPORTER_OTLP_ENDPOINT` when set (e.g. an OpenTelemetry Collector or Jaeger); in development with no endpoint configured, spans print to the console instead.
