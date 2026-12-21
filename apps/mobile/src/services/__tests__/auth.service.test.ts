@@ -105,6 +105,47 @@ describe('AuthService', () => {
       expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith('accessToken');
       expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith('refreshToken');
     });
+
+    it('deregisters a stored push token and clears it (#2087)', async () => {
+      mockSecureStore.getItemAsync.mockImplementation(async (key: string) => {
+        if (key === 'expoPushToken') return 'ExponentPushToken[abc123]';
+        if (key === 'accessToken') return 'stored-access-token';
+        return null;
+      });
+      mockAxios.delete.mockResolvedValue({ data: { status: 'success' } });
+
+      await service.logout();
+
+      expect(mockAxios.delete).toHaveBeenCalledWith(
+        expect.stringContaining('/users/me/push-token'),
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer stored-access-token' },
+          data: { expoPushToken: 'ExponentPushToken[abc123]' },
+        })
+      );
+      expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith('expoPushToken');
+      expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith('accessToken');
+    });
+
+    it('does not call the push-token deregistration endpoint when no token is stored', async () => {
+      await service.logout();
+
+      expect(mockAxios.delete).not.toHaveBeenCalled();
+    });
+
+    it('still clears tokens if push-token deregistration fails', async () => {
+      mockSecureStore.getItemAsync.mockImplementation(async (key: string) => {
+        if (key === 'expoPushToken') return 'ExponentPushToken[abc123]';
+        return null;
+      });
+      mockAxios.delete.mockRejectedValue(new Error('network error'));
+
+      await service.logout();
+
+      expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith('expoPushToken');
+      expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith('accessToken');
+      expect(mockSecureStore.deleteItemAsync).toHaveBeenCalledWith('refreshToken');
+    });
   });
 
   describe('getAccessToken', () => {

@@ -188,7 +188,12 @@ class PatientsResource(_BaseResource):
                 scoped to their own clinic regardless of this value.
 
         Returns:
-            A dict with ``data`` (list of patients) and ``pagination`` keys.
+            A dict with ``data`` (list of patients) and ``pagination`` keys,
+            exactly as the server sends them (``pagination.{total,page,limit,
+            totalPages}`` — see ``patients.service.ts``'s ``listPatients``).
+            This is a direct passthrough, not re-parsed or re-keyed, so it
+            can't drift out of sync with a future change to the server's
+            envelope shape; see the module docstring.
         """
         params: Dict[str, Any] = {"page": page, "limit": limit}
         if clinic_id is not None:
@@ -251,7 +256,13 @@ class AppointmentsResource(_BaseResource):
         page: int = 1,
         limit: int = 20,
     ) -> Dict[str, Any]:
-        """List appointments for the caller's clinic (paginated, filterable)."""
+        """List appointments for the caller's clinic (paginated, filterable).
+
+        Returns the server's response envelope verbatim, including the
+        ``pagination`` object (``{total, page, limit, totalPages}``) — a
+        direct passthrough, not re-parsed, so it can't drift from the
+        server's real shape; see the module docstring.
+        """
         params: Dict[str, Any] = {"page": page, "limit": limit}
         if doctor_id is not None:
             params["doctorId"] = doctor_id

@@ -1,4 +1,4 @@
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import {
   ApiSuccess,
   Appointment,
@@ -30,6 +30,7 @@ import {
   Webhook,
   WebhookDelivery,
 } from './types';
+import { HealthWatchersValidationError, isValidationErrorBody } from './errors';
 
 /**
  * Shape of a successful API response body. The API is not fully consistent:
@@ -117,6 +118,28 @@ export class HealthWatchersClient {
       }
       return config;
     });
+
+    // Turn a validation-error response (`code: 'VALIDATION_ERROR'`, see
+    // apps/api/src/middlewares/validate.middleware.ts) into a typed
+    // HealthWatchersValidationError carrying the field-level `details`
+    // array, instead of letting it surface as a generic AxiosError.
+    this.http.interceptors.response.use(
+      (response) => response,
+      (error: AxiosError) => {
+        const body = error.response?.data;
+        if (isValidationErrorBody(body)) {
+          return Promise.reject(
+            new HealthWatchersValidationError(
+              body.message,
+              body.details,
+              error.response!.status,
+              body.requestId
+            )
+          );
+        }
+        return Promise.reject(error);
+      }
+    );
 
     this.patients = new PatientsResource(this.http);
     this.appointments = new AppointmentsResource(this.http);
