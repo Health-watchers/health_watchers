@@ -55,7 +55,7 @@
     "csv-parse": "^6.2.1",
     "dotenv": "^16.0.0",
     "exceljs": "^4.4.0",
-    "express": "^5.1.0",
+    "express": "^5.3.0",
     "express-mongo-sanitize": "^2.2.0",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.3.0",
