@@ -8,6 +8,7 @@ import { AppError, ErrorSeverity } from '../utils/app-error';
 import { ApiErrorCode } from '@health-watchers/types';
 import { sendApiError } from '../utils/api-response';
 import { errorAnalytics, ErrorCategory } from '../utils/error-analytics';
+import { GENERIC_CORS_DENIED_MESSAGE, isCorsError } from './cors.middleware';
 
 const GENERIC_INTERNAL_MESSAGE =
   'An unexpected error occurred. Our team has been notified. Please try again or contact support if the problem persists.';
@@ -115,6 +116,27 @@ export function getErrorMetrics(): ErrorMetrics {
 
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   const ctx = requestContext(req);
+
+  // CORS rejections → 403 without exposing allow-list logic or inflating 5xx metrics
+  if (isCorsError(err)) {
+    trackError('medium', 'authorization');
+    errorAnalytics.recordError(
+      'CORS_NOT_ALLOWED',
+      ErrorCategory.AUTHORIZATION,
+      'medium',
+      req.user?.userId
+    );
+    logger.warn({ ...ctx, category: 'authorization' }, GENERIC_CORS_DENIED_MESSAGE);
+    sendApiError(
+      res,
+      403,
+      'authorization',
+      ApiErrorCode.FORBIDDEN,
+      GENERIC_CORS_DENIED_MESSAGE,
+      { requestId: req.requestId }
+    );
+    return;
+  }
 
   // AppError — structured application errors with severity and category
   if (err instanceof AppError) {
