@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import logger from '../utils/logger';
 
+import { env } from '@api/config/env';
 /**
  * Prometheus metrics for backup verification monitoring
  * Tracks backup verification status, timing, and data integrity
@@ -349,6 +350,6 @@ export function getBackupJobStatus(): {
  * Initialize backup metrics from file on startup
  */
 export async function initializeBackupMetrics(): Promise<void> {
-  const metricsFile = process.env.BACKUP_METRICS_FILE || '/tmp/backup_verify_metrics.txt';
+  const metricsFile = env.BACKUP_METRICS_FILE || '/tmp/backup_verify_metrics.txt';
   await loadBackupMetricsFromFile(metricsFile);
 }

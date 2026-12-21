@@ -220,6 +220,24 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-body-size: "10m"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+  # Dedicated Socket.IO ingress (/socket.io -> api).
+  # Cookie-based sticky sessions are required across API replicas whenever
+  # HTTP long-polling is enabled (default transports: ['websocket', 'polling'])
+  # so the Engine.IO handshake and polling requests reach the same pod.
+  # Sticky sessions can only be omitted if both server and clients restrict
+  # Socket.IO to `transports: ['websocket']`.
+  socketIo:
+    enabled: true
+    path: /socket.io
+    annotations:
+      nginx.ingress.kubernetes.io/affinity: "cookie"
+      nginx.ingress.kubernetes.io/affinity-mode: "persistent"
+      nginx.ingress.kubernetes.io/session-cookie-name: "hw-socketio-route"
+      nginx.ingress.kubernetes.io/session-cookie-expires: "172800"
+      nginx.ingress.kubernetes.io/session-cookie-max-age: "172800"
+      nginx.ingress.kubernetes.io/session-cookie-samesite: "Lax"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
 
 # ── Secrets ───────────────────────────────────────────────────────────────────
 # Set useExternalSecrets: true to use External Secrets Operator instead of

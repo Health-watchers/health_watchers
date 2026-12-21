@@ -6,6 +6,7 @@
 
 import { AuditLogModel, AuditAction } from './audit.model';
 import logger from '@api/utils/logger';
+import { neutralizeCsvFormula } from '@api/utils/csv-formula-guard';
 
 export interface ComplianceReport {
   reportId: string;
@@ -290,7 +291,9 @@ export class ComplianceReportService {
       ]),
     ];
 
-    return rows.map((row) => row.map((cell) => `"${cell}"`).join(',')).join('\n');
+    return rows
+      .map((row) => row.map((cell) => `"${neutralizeCsvFormula(String(cell ?? ''))}"`).join(','))
+      .join('\n');
   }
 }
 

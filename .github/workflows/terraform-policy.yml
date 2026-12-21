@@ -1,0 +1,80 @@
+name: Terraform Change Policy
+
+# Enforces review labels and approvals for infrastructure changes (see docs/TERRAFORM_CHANGE_POLICY.md).
+#
+# SECURITY: this uses pull_request_target so the policy runs with a token that can read reviews
+# and labels. To keep that safe it ONLY checks out the trusted base commit and never executes
+# code from the pull request: changed files, labels and reviews are read through the API, so a
+# PR cannot weaken the policy that gates it.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: terraform-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: Terraform change policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted base revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 20
+
+      - name: Collect pull request context (API only)
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const fs = require('fs');
+            const policy = require(`${process.env.GITHUB_WORKSPACE}/scripts/terraform-policy/policy.js`);
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+            const author = context.payload.pull_request.user.login;
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: number, per_page: 100,
+            });
+            const labels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
+              owner, repo, issue_number: number, per_page: 100,
+            });
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner, repo, pull_number: number, per_page: 100,
+            });
+
+            const changedFiles = files.flatMap((f) =>
+              f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]
+            );
+            fs.writeFileSync(
+              `${process.env.RUNNER_TEMP}/pr-context.json`,
+              JSON.stringify({
+                changedFiles,
+                labels: labels.map((l) => l.name),
+                approvals: policy.countApprovals(reviews, author),
+              })
+            );
+
+      - name: Evaluate policy
+        env:
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          set +e
+          node scripts/terraform-policy/check.js \
+            --context "$RUNNER_TEMP_DIR/pr-context.json" \
+            --output "$RUNNER_TEMP_DIR/terraform-policy.md"
+          status=$?
+          cat "$RUNNER_TEMP_DIR/terraform-policy.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $status

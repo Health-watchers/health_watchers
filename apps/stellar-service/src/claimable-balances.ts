@@ -36,13 +36,112 @@ export interface ClaimResult {
   claimedAsset: string;
 }
 
+export interface CleanupResult {
+  skipped: Array<{ balanceId: string; reason: string }>;
+  claimed: ClaimResult[];
+}
+
 export class ClaimableBalanceService {
   private server: StellarSdk.Horizon.Server;
   private networkPassphrase: string;
+  private inFlightCleanup: Set<string> = new Set();
 
   constructor(horizonUrl: string, networkPassphrase: string) {
     this.server = new StellarSdk.Horizon.Server(horizonUrl);
     this.networkPassphrase = networkPassphrase;
+  }
+
+  /**
+   * Returns the configured network passphrase. Used to validate that balances
+   * selected for cleanup belong to the network this service is running against.
+   */
+  getNetworkPassphrase(): string {
+    return this.networkPassphrase;
+  }
+
+  /**
+   * Determine whether a claimable balance record belongs to the configured network.
+   * Records without an explicit network marker are treated as belonging to the
+   * configured network (Horizon only returns records for its own network), but
+   * records that carry a conflicting network passphrase are rejected.
+   */
+  private isBalanceOnConfiguredNetwork(balance: unknown): boolean {
+    if (!balance || typeof balance !== 'object') {
+      return false;
+    }
+    const record = balance as Record<string, unknown>;
+    const recordNetwork =
+      (record.network_passphrase as string | undefined) ??
+      (record.networkPassphrase as string | undefined);
+    if (recordNetwork === undefined || recordNetwork === null) {
+      return true;
+    }
+    return recordNetwork === this.networkPassphrase;
+  }
+
+  /**
+   * Clean up (claim) expired claimable balances for the given account.
+   *
+   * Hardened against wrong-network transactions: any balance whose network
+   * marker does not match the configured network passphrase is skipped rather
+   * than submitted. Malformed records are skipped safely. Concurrent cleanup
+   * calls for the same balance are deduplicated.
+   */
+  async cleanupClaimableBalances(
+    claimantKeypair: StellarSdk.Keypair,
+    balanceIds: string[]
+  ): Promise<CleanupResult> {
+    const skipped: Array<{ balanceId: string; reason: string }> = [];
+    const claimed: ClaimResult[] = [];
+
+    for (const balanceId of balanceIds) {
+      if (typeof balanceId !== 'string' || balanceId.trim().length === 0) {
+        skipped.push({ balanceId: String(balanceId), reason: 'malformed_balance_id' });
+        continue;
+      }
+
+      if (this.inFlightCleanup.has(balanceId)) {
+        skipped.push({ balanceId, reason: 'cleanup_in_progress' });
+        continue;
+      }
+
+      this.inFlightCleanup.add(balanceId);
+      try {
+        let balance: unknown;
+        try {
+          balance = await this.server
+            .claimableBalances()
+            .claimableBalance(balanceId)
+            .call();
+        } catch {
+          skipped.push({ balanceId, reason: 'balance_not_found' });
+          continue;
+        }
+
+        if (!this.isBalanceOnConfiguredNetwork(balance)) {
+          logger.warn({
+            event: 'claimable_balance_cleanup_network_mismatch',
+            balanceId,
+          });
+          skipped.push({ balanceId, reason: 'network_mismatch' });
+          continue;
+        }
+
+        const result = await this.claimBalance(claimantKeypair, balanceId);
+        claimed.push(result);
+      } catch (error) {
+        logger.error({
+          event: 'claimable_balance_cleanup_error',
+          balanceId,
+          error,
+        });
+        skipped.push({ balanceId, reason: 'claim_failed' });
+      } finally {
+        this.inFlightCleanup.delete(balanceId);
+      }
+    }
+
+    return { skipped, claimed };
   }
 
   /**
@@ -141,6 +240,16 @@ export class ClaimableBalanceService {
         .claimableBalances()
         .claimableBalance(balanceId)
         .call();
+
+      if (!this.isBalanceOnConfiguredNetwork(balance)) {
+        logger.warn({
+          event: 'claimable_balance_claim_network_mismatch',
+          balanceId,
+        });
+        throw new Error(
+          `Balance ${balanceId} does not belong to the configured network`
+        );
+      }
 
       const transaction = new StellarSdk.TransactionBuilder(claimantAccount, {
         fee: StellarSdk.BASE_FEE,

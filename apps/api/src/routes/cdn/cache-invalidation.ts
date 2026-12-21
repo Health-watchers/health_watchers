@@ -4,6 +4,7 @@ import { requirePermission } from '@/middlewares/rbac.middleware';
 import { validateRequest } from '@/middlewares/validate.middleware';
 import { z } from 'zod';
 
+import { env } from '@api/config/env';
 const router = Router();
 
 /**
@@ -186,8 +187,8 @@ async function invalidateCDNCache(
  * Invalidate Cloudflare cache
  */
 async function invalidateCloudflare(paths: string[]): Promise<Record<string, unknown>> {
-  const zoneId = process.env.CLOUDFLARE_ZONE_ID;
-  const apiKey = process.env.CLOUDFLARE_API_KEY;
+  const zoneId = env.CLOUDFLARE_ZONE_ID;
+  const apiKey = env.CLOUDFLARE_API_KEY;
 
   if (!zoneId || !apiKey) {
     throw new Error('Cloudflare credentials not configured');
@@ -224,7 +225,7 @@ async function invalidateCloudFront(paths: string[]): Promise<Record<string, unk
  * Invalidate Fastly cache
  */
 async function invalidateFastly(paths: string[]): Promise<Record<string, unknown>> {
-  const apiKey = process.env.FASTLY_API_KEY;
+  const apiKey = env.FASTLY_API_KEY;
 
   if (!apiKey) {
     throw new Error('Fastly credentials not configured');
@@ -289,7 +290,7 @@ async function checkCacheStatus(path: string): Promise<Record<string, unknown>> 
  */
 async function getCDNMetrics(): Promise<Record<string, unknown>> {
   return {
-    provider: process.env.NEXT_PUBLIC_CDN_PROVIDER || 'custom',
+    provider: env.NEXT_PUBLIC_CDN_PROVIDER || 'custom',
     cacheHitRate: 0.85,
     avgResponseTime: 250,
     totalRequests: 1000000,

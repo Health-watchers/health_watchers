@@ -9,13 +9,14 @@ import { Router, Request, Response } from 'express';
 import { register } from '../../services/metrics.service';
 import logger from '../../utils/logger';
 
+import { env } from '@api/config/env';
 const router = Router();
 
 // ── Auth helpers ──────────────────────────────────────────────────────────────
 
 function basicAuthGuard(req: Request, res: Response): boolean {
-  const user = process.env.METRICS_USERNAME;
-  const pass = process.env.METRICS_PASSWORD;
+  const user = env.METRICS_USERNAME;
+  const pass = env.METRICS_PASSWORD;
   if (!user || !pass) return true; // not configured — skip this guard
 
   const authHeader = req.headers.authorization ?? '';
@@ -38,7 +39,7 @@ function basicAuthGuard(req: Request, res: Response): boolean {
 }
 
 function ipAllowlistGuard(req: Request, res: Response): boolean {
-  const allowedIps = process.env.METRICS_ALLOWED_IPS;
+  const allowedIps = env.METRICS_ALLOWED_IPS;
   if (!allowedIps) return true; // not configured — skip this guard
 
   const allowed = allowedIps
@@ -60,12 +61,12 @@ function ipAllowlistGuard(req: Request, res: Response): boolean {
 
 // ── GET /metrics ──────────────────────────────────────────────────────────────
 router.get('/', async (req: Request, res: Response) => {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = env.NODE_ENV === 'production';
 
   // In production, require at least one protection mechanism
   if (isProd) {
-    const hasBasicAuth = !!(process.env.METRICS_USERNAME && process.env.METRICS_PASSWORD);
-    const hasIpAllowlist = !!process.env.METRICS_ALLOWED_IPS;
+    const hasBasicAuth = !!(env.METRICS_USERNAME && env.METRICS_PASSWORD);
+    const hasIpAllowlist = !!env.METRICS_ALLOWED_IPS;
 
     if (!hasBasicAuth && !hasIpAllowlist) {
       return res.status(503).json({

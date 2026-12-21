@@ -1,13 +1,14 @@
 import * as Sentry from '@sentry/node';
 import { nodeProfilingIntegration } from '@sentry/profiling-node';
 
+import { env } from '@api/config/env';
 Sentry.init({
-  dsn: process.env.SENTRY_DSN,
-  environment: process.env.NODE_ENV || 'development',
+  dsn: env.SENTRY_DSN,
+  environment: env.NODE_ENV || 'development',
   integrations: [nodeProfilingIntegration()],
 
   // Performance monitoring
-  tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.2 : 1.0,
+  tracesSampleRate: env.NODE_ENV === 'production' ? 0.2 : 1.0,
 
   // Alert thresholds are configured in the Sentry dashboard:
   // - Error rate alert: > 1% over 5 min window

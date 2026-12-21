@@ -1,8 +1,9 @@
-import { Keypair, Transaction } from '@stellar/stellar-sdk';
+import { Asset, Keypair, Transaction } from '@stellar/stellar-sdk';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import logger from './logger.js';
+import { stellarConfig } from './config.js';
 
 /**
  * Hot signer service for Stellar.
@@ -103,13 +104,63 @@ export interface AuditLog {
 // append-only database table; the interface below is intentionally minimal so
 // it can be swapped without touching callers.
 
-const STORAGE_DIR = process.env.HOT_SIGNER_STORAGE_DIR || path.join(process.cwd(), '.hot-signer');
+const STORAGE_DIR = stellarConfig.hotSignerStorageDir || path.join(process.cwd(), '.hot-signer');
 const KEY_STORE_FILE = path.join(STORAGE_DIR, 'keys.jsonl');
 const AUDIT_LOG_FILE = path.join(STORAGE_DIR, 'audit.jsonl');
 const ROTATION_LOG_FILE = path.join(STORAGE_DIR, 'rotations.jsonl');
 
 /** Number of distinct approvers required before a signing request is honoured. */
-const REQUIRED_APPROVALS = Number(process.env.HOT_SIGNER_REQUIRED_APPROVALS ?? 2);
+const REQUIRED_APPROVALS = stellarConfig.hotSignerRequiredApprovals;
+
+/**
+ * Signing allowlist. Signing is deny-by-default: a transaction is only signed
+ * if every payment operation targets an explicitly approved destination
+ * account and asset. Configure via environment variables:
+ *   HOT_SIGNER_ALLOWED_DESTINATIONS  comma-separated Stellar public keys
+ *   HOT_SIGNER_ALLOWED_ASSETS        comma-separated asset codes ("XLM" for native)
+ */
+function parseAllowlist(value: string | undefined): Set<string> {
+  if (!value) return new Set();
+  return new Set(
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0)
+  );
+}
+
+const ALLOWED_DESTINATIONS = parseAllowlist(process.env.HOT_SIGNER_ALLOWED_DESTINATIONS);
+const ALLOWED_ASSETS = parseAllowlist(process.env.HOT_SIGNER_ALLOWED_ASSETS);
+
+function assetCode(asset: Asset): string {
+  return asset.isNative() ? 'XLM' : asset.getCode();
+}
+
+/**
+ * Validate that every payment operation in the transaction targets an
+ * approved destination account and asset. Throws on any violation.
+ */
+function validateTransactionAgainstAllowlist(transaction: Transaction): void {
+  const operations = transaction.operations;
+  if (!operations || operations.length === 0) {
+    throw new Error('Transaction has no operations');
+  }
+
+  for (const op of operations) {
+    if (op.type !== 'payment') continue;
+
+    const destination = op.destination;
+    if (!destination || !ALLOWED_DESTINATIONS.has(destination)) {
+      throw new Error(`Unapproved destination account: ${destination ?? 'unknown'}`);
+    }
+
+    const asset = op.asset;
+    const code = asset ? assetCode(asset) : 'unknown';
+    if (!asset || !ALLOWED_ASSETS.has(code)) {
+      throw new Error(`Unapproved asset: ${code}`);
+    }
+  }
+}
 
 interface ChainedRecord<T> {
   seq: number;
@@ -454,13 +505,20 @@ export function signTransaction(
       throw new Error(approval.reason ?? 'Signing not approved');
     }
 
+    // Deserialize the transaction before touching key material so malformed
+    // XDR is rejected without retrieving the signing key.
+    let transaction: Transaction;
+    try {
+      transaction = new Transaction(request.transactionXdr, 'Test SDF Network ; September 2015');
+    } catch {
+      throw new Error('Malformed transaction XDR');
+    }
+
+    // Reject transactions with unapproved destinations/assets or no operations.
+    validateTransactionAgainstAllowlist(transaction);
+
     const keypair = retrieveKeyPair(request.keyId, '', request.requester);
 
-    // Deserialize and sign the transaction
-    const transaction = new Transaction(
-      request.transactionXdr,
-      'Test SDF Network ; September 2015'
-    );
     transaction.sign(keypair);
 
     const signedXdr = transaction.toEnvelope().toXDR('base64');

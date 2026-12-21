@@ -5,6 +5,7 @@ import {
   getServiceDependencyMap,
 } from './health-check.service';
 
+import { APP_PACKAGE_VERSION } from '@api/config/env';
 const router = Router();
 
 /**
@@ -89,7 +90,7 @@ router.get('/quick', (_req: Request, res: Response) => {
   res.status(200).json({
     status: 'ok',
     service: 'health-watchers-api',
-    version: process.env.npm_package_version || '1.0.0',
+    version: APP_PACKAGE_VERSION || '1.0.0',
     uptime: Math.floor(process.uptime()),
     timestamp: new Date().toISOString(),
   });

@@ -274,6 +274,13 @@ Treat unknown fields as additive: new fields may appear in `data` without notice
 
 ## Verifying signatures
 
+> **Official SDKs.** The JavaScript, Python and Java SDKs verify the legacy
+> `X-Webhook-Signature` header (bare lowercase-hex HMAC-SHA256 of the raw body) and share one
+> set of test vectors, [`sdks/webhook-vectors/vectors.json`](../sdks/webhook-vectors/README.md).
+> All three reject empty secrets or bodies and any signature that is not exactly 64 lowercase
+> hex characters, and none of them throws on malformed input. Use the vectors to test your own
+> verifier too.
+
 The current scheme (`X-Webhook-Signature-256`):
 
 ```
@@ -295,6 +302,18 @@ treat `401` differently from other failures, so the delivery is retried.
 
 A legacy-only receiver can verify `X-Webhook-Signature` = `hex(HMAC-SHA256(secret, rawBody))`.
 That check has no timestamp, so a captured request can be replayed. Move to the `-256` header.
+
+### Official SDK verifiers & shared test vectors
+
+All official SDKs implement the exact same v1 signature verification scheme (UTF-8 payload encoding, lowercase 64-character hex HMAC-SHA256, constant-time digest comparison, and a 300-second default replay window):
+
+| SDK | Helper | Constant-time primitive |
+| --- | --- | --- |
+| JavaScript / TypeScript (`@health-watchers/sdk`) | `verifyWebhookSignatureV1(secret, rawBody, header, { toleranceSeconds })` (or `verifyWebhookSignature`) | `crypto.timingSafeEqual` |
+| Python (`health-watchers-sdk`) | `verify_webhook_signature_v1(secret, raw_body, header, tolerance_seconds=300)` (or `verify_webhook_signature`) | `hmac.compare_digest` |
+| Java (`com.healthwatchers:health-watchers-sdk`) | `WebhookVerifier.verifySignatureV1(secret, rawBody, header)` (or `verifySignature`) | `MessageDigest.isEqual` |
+
+Canonical cross-language test vectors covering valid, UTF-8, whitespace-sensitive, tampered, expired, malformed, and legacy cases live in [`sdks/test-vectors/webhooks.json`](../sdks/test-vectors/webhooks.json) and are executed by the API test suite and every SDK's test suite.
 
 ### Node.js
 

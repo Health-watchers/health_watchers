@@ -3,6 +3,7 @@ import swaggerUi from 'swagger-ui-express';
 import path from 'path';
 import fs from 'fs';
 
+import { env } from '@api/config/env';
 /**
  * Load the generated OpenAPI spec.
  *
@@ -44,8 +45,8 @@ export function setupSwagger(
   app: Express,
   authMiddleware?: RequestHandler,
 ): void {
-  const isProduction = process.env.NODE_ENV === 'production';
-  const explicitlyEnabled = process.env.SWAGGER_ENABLED === 'true';
+  const isProduction = env.NODE_ENV === 'production';
+  const explicitlyEnabled = env.SWAGGER_ENABLED === 'true';
 
   if (isProduction && !explicitlyEnabled) {
     return;

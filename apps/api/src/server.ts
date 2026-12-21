@@ -6,7 +6,8 @@ import { logger } from './config/logger';
 import { seedBuiltInRules } from './services/ruleSeedService';
 import { startJobs, stopJobs } from './jobs';
 
-const PORT = Number(process.env.PORT) || 3000;
+import { env } from '@api/config/env';
+const PORT = Number(env.PORT) || 3000;
 
 let server: http.Server | null = null;
 let poolMetricsInterval: NodeJS.Timeout | null = null;

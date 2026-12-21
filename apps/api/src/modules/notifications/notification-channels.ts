@@ -1,6 +1,7 @@
 import axios from 'axios';
 import nodemailer, { Transporter } from 'nodemailer';
 import logger from '@api/utils/logger';
+import { env } from '@api/config/env';
 import { NotificationChannel } from './notification-template.model';
 
 /**
@@ -40,12 +41,10 @@ let sharedTransporter: Transporter | null = null;
 function getTransporter(): Transporter {
   if (!sharedTransporter) {
     sharedTransporter = nodemailer.createTransport({
-      host: process.env.EMAIL_HOST,
-      port: parseInt(process.env.EMAIL_PORT || '587', 10),
-      secure: process.env.EMAIL_PORT === '465',
-      auth: process.env.EMAIL_USER
-        ? { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS }
-        : undefined,
+      host: env.SMTP_HOST,
+      port: parseInt(env.SMTP_PORT || '587', 10),
+      secure: env.SMTP_SECURE === 'true' || env.SMTP_PORT === '465',
+      auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
     });
   }
   return sharedTransporter;
@@ -53,11 +52,11 @@ function getTransporter(): Transporter {
 
 export const emailAdapter: NotificationChannelAdapter = {
   channel: 'email',
-  isConfigured: () => Boolean(process.env.EMAIL_HOST),
+  isConfigured: () => Boolean(env.SMTP_HOST),
   async send(message) {
     try {
       const info = await getTransporter().sendMail({
-        from: `"Health Watchers" <${process.env.EMAIL_FROM || 'noreply@healthwatchers.com'}>`,
+        from: `"Health Watchers" <${env.SMTP_FROM}>`,
         to: message.recipient,
         subject: message.subject || 'Notification',
         text: message.body,
@@ -73,18 +72,16 @@ export const emailAdapter: NotificationChannelAdapter = {
 export const smsAdapter: NotificationChannelAdapter = {
   channel: 'sms',
   isConfigured: () =>
-    Boolean(
-      process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_SMS_FROM
-    ),
+    Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_SMS_FROM),
   async send(message) {
-    const sid = process.env.TWILIO_ACCOUNT_SID as string;
-    const token = process.env.TWILIO_AUTH_TOKEN as string;
+    const sid = env.TWILIO_ACCOUNT_SID as string;
+    const token = env.TWILIO_AUTH_TOKEN as string;
     try {
       const res = await axios.post(
         `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
         new URLSearchParams({
           To: message.recipient,
-          From: process.env.TWILIO_SMS_FROM as string,
+          From: env.TWILIO_SMS_FROM as string,
           Body: message.body,
         }),
         {
@@ -104,7 +101,7 @@ export const smsAdapter: NotificationChannelAdapter = {
 // ── Push (Firebase Cloud Messaging legacy HTTP API) ──────────────────────────
 export const pushAdapter: NotificationChannelAdapter = {
   channel: 'push',
-  isConfigured: () => Boolean(process.env.FCM_SERVER_KEY),
+  isConfigured: () => Boolean(env.FCM_SERVER_KEY),
   async send(message) {
     try {
       const res = await axios.post(
@@ -116,7 +113,7 @@ export const pushAdapter: NotificationChannelAdapter = {
         },
         {
           headers: {
-            Authorization: `key=${process.env.FCM_SERVER_KEY}`,
+            Authorization: `key=${env.FCM_SERVER_KEY}`,
             'Content-Type': 'application/json',
           },
           timeout: 10_000,

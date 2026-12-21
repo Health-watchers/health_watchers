@@ -518,6 +518,59 @@ router.post(
   }
 );
 
+const deletePushTokenSchema = z.object({
+  expoPushToken: z
+    .string()
+    .regex(/^ExponentPushToken\[[^\]]+\]$|^ExpoPushToken\[[^\]]+\]$/, 'Invalid Expo push token'),
+});
+
+/**
+ * @swagger
+ * /users/me/push-token:
+ *   delete:
+ *     summary: Deregister the device's Expo push token (#2087)
+ *     description: >
+ *       Called by the mobile app on logout so the signed-out device stops
+ *       receiving account notifications. Removing a token that isn't
+ *       registered is a no-op.
+ *     tags: [Users]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [expoPushToken]
+ *             properties:
+ *               expoPushToken: { type: string, example: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' }
+ *     responses:
+ *       200:
+ *         description: Push token deregistered
+ *       400:
+ *         description: Validation error
+ *       401:
+ *         description: Unauthorized
+ */
+router.delete(
+  '/me/push-token',
+  authenticate,
+  validateRequest({ body: deletePushTokenSchema }),
+  async (req: Request, res: Response) => {
+    const user = await UserModel.findById(req.user!.userId);
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized', message: 'User not found' });
+    }
+
+    const { expoPushToken } = req.body;
+    user.pushTokens = (user.pushTokens ?? []).filter((t) => t.token !== expoPushToken);
+    await user.save();
+
+    return res.json({ status: 'success', message: 'Push token deregistered' });
+  }
+);
+
 const notificationTypesSchema = z
   .object({
     referral_received: z.boolean().optional(),

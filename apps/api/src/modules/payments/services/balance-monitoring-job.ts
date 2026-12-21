@@ -15,12 +15,13 @@ import { emitToClinic } from '@api/realtime/socket';
 import { clinicXlmBalanceGauge } from '@api/services/metrics.service';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 // Configurable thresholds: env vars override database settings when present
-const ENV_LOW_THRESHOLD = process.env.BALANCE_LOW_THRESHOLD
-  ? parseFloat(process.env.BALANCE_LOW_THRESHOLD)
+const ENV_LOW_THRESHOLD = env.BALANCE_LOW_THRESHOLD
+  ? parseFloat(env.BALANCE_LOW_THRESHOLD)
   : null;
-const ENV_CRITICAL_THRESHOLD = process.env.BALANCE_CRITICAL_THRESHOLD
-  ? parseFloat(process.env.BALANCE_CRITICAL_THRESHOLD)
+const ENV_CRITICAL_THRESHOLD = env.BALANCE_CRITICAL_THRESHOLD
+  ? parseFloat(env.BALANCE_CRITICAL_THRESHOLD)
   : null;
 
 /** Midnight UTC date for daily snapshot deduplication */

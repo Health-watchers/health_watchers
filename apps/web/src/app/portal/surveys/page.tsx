@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { webConfig } from '@/lib/config';
 
 type QuestionType = 'multiple_choice' | 'likert' | 'free_text' | 'date';
 
@@ -30,7 +31,7 @@ type AnswerValue = string | number | null;
 
 type Answers = Record<string, AnswerValue>;
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? '/api';
+const API_BASE = webConfig.api.url || '/api';
 
 async function fetchPendingSurveys(): Promise<Survey[]> {
   const res = await fetch(`${API_BASE}/portal/surveys?status=pending`, {

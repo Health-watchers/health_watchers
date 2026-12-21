@@ -172,7 +172,13 @@ export class BatchProcessor {
     | ((
         fromPublicKey: string,
         payments: BatchPaymentItem[]
-      ) => Promise<{ hash: string; count: number; totalAmount: string; durationMs: number }>)
+      ) => Promise<{
+        hash: string;
+        count: number;
+        totalAmount: string;
+        durationMs: number;
+        results?: PaymentResult[];
+      }>)
     | null = null;
 
   private isProcessing = false;
@@ -206,7 +212,13 @@ export class BatchProcessor {
     fn: (
       fromPublicKey: string,
       payments: BatchPaymentItem[]
-    ) => Promise<{ hash: string; count: number; totalAmount: string; durationMs: number }>
+    ) => Promise<{
+      hash: string;
+      count: number;
+      totalAmount: string;
+      durationMs: number;
+      results?: PaymentResult[];
+    }>
   ): void {
     this.executor = fn;
     logger.info('BatchProcessor executor registered');
@@ -572,9 +584,33 @@ export class BatchProcessor {
       }
 
       // Only submit payments belonging to active jobs
-      const activePayments = bundle
-        .filter((b) => !this.isCancelled(b.job.jobId))
-        .map((b) => b.payment);
+      const activeEntries = bundle.filter((b) => !this.isCancelled(b.job.jobId));
+      const activePayments = activeEntries.map((b) => b.payment);
+
+      // Track per-payment outcomes as they are confirmed so that a timeout
+      // or failure mid-bundle does not lose which sub-payments succeeded.
+      const confirmedByJob = new Map<BatchJob, Map<number, PaymentResult>>();
+      for (const job of activeJobs) {
+        confirmedByJob.set(job, new Map());
+      }
+
+      // Map each active payment to its owning job and index within that job
+      const paymentOwners: Array<{ job: BatchJob; index: number }> = [];
+      for (const job of activeJobs) {
+        job.payments.forEach((_, index) => {
+          paymentOwners.push({ job, index });
+        });
+      }
+
+      const recordConfirmed = (results: PaymentResult[] | undefined): void => {
+        if (!results) return;
+        for (const r of results) {
+          if (!r.success) continue;
+          const owner = paymentOwners[r.index];
+          if (!owner) continue;
+          confirmedByJob.get(owner.job)?.set(owner.index, r);
+        }
+      };
 
       try {
         const result = await retryWithBackoff(
@@ -582,23 +618,40 @@ export class BatchProcessor {
           { maxRetries: this.maxRetries }
         );
 
+        // Persist any per-payment outcomes reported by the executor
+        recordConfirmed(result.results);
+
         const now = new Date();
         for (const job of activeJobs) {
-          job.status = 'submitted';
+          const confirmed = confirmedByJob.get(job) ?? new Map<number, PaymentResult>();
+          const results = this.buildResults(job, confirmed, undefined);
+          const succeeded = results.filter((r) => r.success).length;
+          const failed = results.length - succeeded;
+
+          job.status = failed === 0 ? 'submitted' : 'failed';
           job.transactionHash = result.hash;
           job.totalAmount = result.totalAmount;
           job.durationMs = result.durationMs;
           job.completedAt = now;
-          job.results = this.buildSuccessResults(job);
-          job.succeededCount = job.results.length;
-          job.failedCount = 0;
+          job.results = results;
+          job.succeededCount = succeeded;
+          job.failedCount = failed;
+          if (failed > 0 && !job.error) {
+            job.error = 'One or more sub-payments failed';
+          }
           this.archiveJob(job);
         }
 
         // Update monitoring counters
         this.totalSucceeded += activeJobs.length;
         this.totalPaymentsProcessed += activePayments.length;
-        this.totalPaymentsSucceeded += activePayments.length;
+        const succeededPayments = activeJobs.reduce(
+          (sum, job) => sum + (job.succeededCount ?? 0),
+          0
+        );
+        const failedPayments = activePayments.length - succeededPayments;
+        this.totalPaymentsSucceeded += succeededPayments;
+        this.totalPaymentsFailed += failedPayments;
         this.totalXlmTransferred += parseFloat(result.totalAmount);
         this.totalDurationMs += result.durationMs;
 
@@ -615,21 +668,36 @@ export class BatchProcessor {
         );
       } catch (error) {
         const errMsg = (error as Error).message;
+        const isTimeout =
+          (error as { code?: string }).code === 'TIMEOUT' ||
+          /timeout|timed out/i.test(errMsg);
+        const errorCode = isTimeout ? 'TIMEOUT' : 'TX_FAILED';
         const now = new Date();
 
         for (const job of activeJobs) {
+          const confirmed = confirmedByJob.get(job) ?? new Map<number, PaymentResult>();
+          const results = this.buildResults(job, confirmed, { errorCode, error: errMsg });
+          const succeeded = results.filter((r) => r.success).length;
+          const failed = results.length - succeeded;
+
           job.status = 'failed';
           job.error = errMsg;
           job.completedAt = now;
-          job.results = this.buildFailureResults(job, 'TX_FAILED', errMsg);
-          job.succeededCount = 0;
-          job.failedCount = job.results.length;
+          job.results = results;
+          job.succeededCount = succeeded;
+          job.failedCount = failed;
           this.archiveJob(job);
         }
 
         this.totalFailed += activeJobs.length;
         this.totalPaymentsProcessed += activePayments.length;
-        this.totalPaymentsFailed += activePayments.length;
+        const succeededPayments = activeJobs.reduce(
+          (sum, job) => sum + (job.succeededCount ?? 0),
+          0
+        );
+        const failedPayments = activePayments.length - succeededPayments;
+        this.totalPaymentsSucceeded += succeededPayments;
+        this.totalPaymentsFailed += failedPayments;
 
         logger.error(
           {
@@ -666,6 +734,40 @@ export class BatchProcessor {
     this.totalPaymentsProcessed += job.payments.length;
     this.totalPaymentsFailed += job.payments.length;
     logger.info({ jobId: job.jobId }, 'Batch job cancelled before submission');
+  }
+
+  /**
+   * Build per-payment results for a job, preserving any sub-payments that
+   * were already confirmed and marking the remainder as failed with the
+   * supplied error (if any).
+   */
+  private buildResults(
+    job: BatchJob,
+    confirmed: Map<number, PaymentResult>,
+    failure?: { errorCode: string; error: string }
+  ): PaymentResult[] {
+    return job.payments.map((payment, index) => {
+      const confirmedResult = confirmed.get(index);
+      if (confirmedResult) {
+        return { ...confirmedResult, index };
+      }
+      if (failure) {
+        return {
+          index,
+          toPublicKey: payment.toPublicKey,
+          amount: payment.amount,
+          success: false,
+          errorCode: failure.errorCode,
+          error: failure.error,
+        };
+      }
+      return {
+        index,
+        toPublicKey: payment.toPublicKey,
+        amount: payment.amount,
+        success: true,
+      };
+    });
   }
 
   /** Build per-payment results for a fully successful job. */

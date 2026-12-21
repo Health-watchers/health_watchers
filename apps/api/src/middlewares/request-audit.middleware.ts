@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import logger from '../utils/logger';
 
+import { env } from '@api/config/env';
 const REDACTED = '[REDACTED]';
 
 const SENSITIVE_KEYS = new Set([
@@ -65,7 +66,7 @@ function redact(obj: unknown, depth = 0): unknown {
 }
 
 // ── Audit log file writer with daily rotation ─────────────────────────────────
-const LOG_DIR = process.env.AUDIT_LOG_DIR || path.join(process.cwd(), 'logs', 'audit');
+const LOG_DIR = env.AUDIT_LOG_DIR || path.join(process.cwd(), 'logs', 'audit');
 const MAX_RETENTION_DAYS = 30;
 
 function getLogFilePath(): string {

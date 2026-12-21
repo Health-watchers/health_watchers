@@ -13,6 +13,7 @@ import { Request, Response, NextFunction } from 'express';
 import { cache } from '../services/cache.service';
 import type { ApiKeyContext } from './api-key.middleware';
 import { trackApiKeyUsage } from './api-key.middleware';
+import { buildRedisKey } from '../modules/rate-limiting/redis-key.util';
 
 const WINDOW_SECONDS = 60;
 
@@ -39,10 +40,17 @@ function localHit(
 
 async function redisHit(
   id: string,
+  clinicId: string | undefined,
   limit: number
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number } | null> {
   const windowId = Math.floor(Date.now() / (WINDOW_SECONDS * 1000));
-  const key = `apikey:rl:${id}:${windowId}`;
+  let key: string;
+  try {
+    key = buildRedisKey('apikey:rl', [clinicId, id, String(windowId)]);
+  } catch {
+    // Malformed identifiers must never be embedded into a Redis key.
+    return null;
+  }
   try {
     const current = await cache.incr(key, WINDOW_SECONDS);
     if (current === null) return null; // redis unavailable
@@ -59,7 +67,8 @@ export function apiKeyRateLimit() {
     if (!ctx || !ctx.rateLimitPerMin || ctx.rateLimitPerMin <= 0) return next();
 
     const limit = ctx.rateLimitPerMin;
-    const result = (await redisHit(ctx.id, limit)) ?? localHit(ctx.id, limit);
+    const result =
+      (await redisHit(ctx.id, ctx.clinicId, limit)) ?? localHit(ctx.id, limit);
 
     res.setHeader('X-RateLimit-Limit', String(limit));
     res.setHeader('X-RateLimit-Remaining', String(result.remaining));

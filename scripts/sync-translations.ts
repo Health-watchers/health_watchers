@@ -1,4 +1,4 @@
-#!/usr/bin/env ts-node
+#!/usr/bin/env tsx
 /**
  * Brings every locale in apps/web/messages in line with en.json (the source of truth):
  *  - keys missing from a locale are added with the English value as a fallback
@@ -9,7 +9,7 @@
  * which strings still need work. A key drops off that list once its value differs from
  * the English source.
  *
- * Usage: npx ts-node scripts/sync-translations.ts
+ * Usage: npx tsx scripts/sync-translations.ts
  */
 import fs from 'fs';
 import path from 'path';

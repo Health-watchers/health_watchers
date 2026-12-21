@@ -52,6 +52,7 @@ paths = [
   '''k8s/mongodb-replica-set-statefulset\.yaml$''',
   '''docker-compose\..*\.yml$''',
   '''docker-compose\.yml$''',
+  '''\.docker-compose-backup/''',
 
   # Scripts with environment variable references
   '''scripts/.*\.sh$''',
@@ -95,12 +96,18 @@ regex = '''mongodb(\+srv)?://[^:]+:[^@]+@'''
 tags = ["secret", "database"]
 
   [rules.allowlist]
+  description = "Confirmed false positives: localhost, env var templates, redaction docs/comments, and local dev placeholders (triaged #1848)"
   paths = ['''\.env\.example$''']
   regexes = [
     '''localhost''',
     '''127\.0\.0\.1''',
     '''user:password@''',
+    '''user:pass@''',
     '''username:password@''',
+    '''admin:password123@''',
+    '''u:p@ss@host''',
+    '''\$\{[^}]+\}''',
+    '''\$\([^)]+\)''',
   ]
 
 [[rules]]

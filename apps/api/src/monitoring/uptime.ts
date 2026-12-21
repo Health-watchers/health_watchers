@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/node';
 import { appConfig } from '../config/config.service';
 
+import { env } from '@api/config/env';
 export const HEALTH_MONITOR_SLUG = 'health-watchers-api-uptime';
 
 /**
@@ -10,7 +11,7 @@ export const HEALTH_MONITOR_SLUG = 'health-watchers-api-uptime';
  * documented override for PaaS hosts that inject it.
  */
 function resolvePort(): number {
-  const override = process.env.PORT;
+  const override = env.PORT;
   if (override) {
     const parsed = Number(override);
     if (Number.isFinite(parsed) && parsed > 0) {

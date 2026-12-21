@@ -17,7 +17,7 @@ export const up = async (db: Db) => {
   );
 
   // Create index for faster lookups
-  await db.collection('users').createIndex({ email: 1, role: 1 });
+  await db.collection('users').createIndex({ email: 1, role: 1 }, { name: 'email_1_role_1' });
 };
 
 export const down = async (db: Db) => {
@@ -35,4 +35,10 @@ export const down = async (db: Db) => {
       },
     }
   );
+
+  // Drop the lookup index created by up().
+  await db
+    .collection('users')
+    .dropIndex('email_1_role_1')
+    .catch(() => {});
 };

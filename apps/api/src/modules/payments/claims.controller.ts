@@ -4,6 +4,7 @@ import { validateRequest } from '@api/middlewares/validate.middleware';
 import { z } from 'zod';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 const router = Router();
 router.use(authenticate, requireRoles('DOCTOR', 'CLINIC_ADMIN', 'SUPER_ADMIN'));
 
@@ -78,7 +79,7 @@ router.post(
       return res.status(201).json({
         success: true,
         ...result,
-        stellarExplorerUrl: `https://stellar.expert/explorer/${process.env.STELLAR_NETWORK === 'mainnet' ? 'public' : 'testnet'}/tx/${result.claimHash}`,
+        stellarExplorerUrl: `https://stellar.expert/explorer/${env.STELLAR_NETWORK === 'mainnet' ? 'public' : 'testnet'}/tx/${result.claimHash}`,
       });
     } catch (error) {
       logger.error({ err: error }, 'Claim submission error');
@@ -165,7 +166,7 @@ router.get('/:claimId', async (req: Request, res: Response) => {
       claim: {
         ...claim,
         stellarExplorerUrl: claim.stellarTxHash
-          ? `https://stellar.expert/explorer/${process.env.STELLAR_NETWORK === 'mainnet' ? 'public' : 'testnet'}/tx/${claim.stellarTxHash}`
+          ? `https://stellar.expert/explorer/${env.STELLAR_NETWORK === 'mainnet' ? 'public' : 'testnet'}/tx/${claim.stellarTxHash}`
           : null,
       },
     });

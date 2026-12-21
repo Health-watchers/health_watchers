@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
 import axios, { AxiosInstance } from 'axios';
 import { API_URL } from '../config';
+import { pushNotificationService } from './push-notifications.service';
 
 // Tests for biometric authentication (mocked expo-local-authentication).
 // See auth.service.test.ts for the accompanying test suite.
@@ -254,7 +255,21 @@ export class AuthService {
     throw new Error('Biometric authentication failed');
   }
 
+  async verifyMfa(
+    code: string,
+    tempToken: string
+  ): Promise<{ accessToken: string; refreshToken: string }> {
+    const response = await this.api.post('/auth/mfa/verify', { code, tempToken });
+    const { accessToken, refreshToken } = response.data.data;
+    await SecureStore.setItemAsync('accessToken', accessToken);
+    await SecureStore.setItemAsync('refreshToken', refreshToken);
+    return { accessToken, refreshToken };
+  }
+
   async logout(): Promise<void> {
+    // Deregister any subscribed push token before the access token that
+    // would authenticate the request is removed below.
+    await pushNotificationService.unregisterDevice();
     await SecureStore.deleteItemAsync('accessToken');
     await SecureStore.deleteItemAsync('refreshToken');
   }

@@ -1,5 +1,7 @@
 # Security Guidelines & Threat Model
 
+> **Document scope (per [ADR-022](./adr/ADR-022-documentation-architecture.md)):** This document is the canonical engineering reference for the **threat model, security guidelines, and incident response procedures**. For vulnerability reporting, disclosure SLAs, and supported versions, see the root [`SECURITY.md`](../SECURITY.md).
+
 ## Table of Contents
 
 - [Threat Model](#threat-model)

@@ -18,6 +18,10 @@ import { assignRetention } from './document-retention.service';
 import { indexDocument } from './document-ocr.service';
 import { generatePreview } from './document-preview.service';
 import { recordDocumentAudit } from './document-audit.service';
+import {
+  validateDocumentMimeAndExtension,
+  validateDocumentUpload,
+} from './document-file-validation';
 import { findScoped } from '@api/utils/scoped-query';
 import logger from '@api/utils/logger';
 
@@ -57,22 +61,12 @@ async function auditDeniedAccess(req: Request, action: string): Promise<void> {
 
 const MAX_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
 
-const ALLOWED_MIME_TYPES = new Set([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'application/dicom',
-  'application/octet-stream', // DICOM files sometimes arrive as octet-stream
-]);
-
-const ALLOWED_EXTENSIONS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.dcm']);
-
 // ── Multer setup (memory storage — we forward to S3 or disk ourselves) ───────
 
 const fileFilter = (_req: Request, file: Express.Multer.File, cb: FileFilterCallback): void => {
-  const ext = path.extname(file.originalname).toLowerCase();
-  if (!ALLOWED_MIME_TYPES.has(file.mimetype) || !ALLOWED_EXTENSIONS.has(ext)) {
-    return cb(Object.assign(new Error('InvalidFileType'), { code: 'INVALID_FILE_TYPE' }));
+  const result = validateDocumentMimeAndExtension(file.mimetype, file.originalname);
+  if (!result.valid) {
+    return cb(Object.assign(new Error(result.reason), { code: 'INVALID_FILE_TYPE' }));
   }
   cb(null, true);
 };
@@ -174,7 +168,7 @@ router.post(
       if ((err as any).code === 'INVALID_FILE_TYPE') {
         return res.status(400).json({
           error: 'InvalidFileType',
-          message: 'Only PDF, JPEG, PNG, and DICOM files are allowed.',
+          message: err.message || 'Only PDF, JPEG, PNG, and DICOM files are allowed.',
         });
       }
       return next(err);
@@ -184,6 +178,13 @@ router.post(
     try {
       if (!req.file) {
         return res.status(400).json({ error: 'BadRequest', message: 'No file provided.' });
+      }
+
+      const contentValidation = validateDocumentUpload(req.file, MAX_SIZE_BYTES);
+      if (!contentValidation.valid) {
+        const status = contentValidation.code === 'FILE_TOO_LARGE' ? 413 : 400;
+        const error = contentValidation.code === 'FILE_TOO_LARGE' ? 'FileTooLarge' : 'InvalidFileType';
+        return res.status(status).json({ error, message: contentValidation.reason });
       }
 
       const { patientId, clinicId, documentType, documentId } = req.body as {
@@ -200,8 +201,19 @@ router.post(
         });
       }
 
+      if (
+        req.user!.role !== 'SUPER_ADMIN' &&
+        String(clinicId) !== String(req.user!.clinicId)
+      ) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'Cannot upload documents to another clinic.',
+        });
+      }
+
       // Build a unique storage key
-      const ext = path.extname(req.file.originalname).toLowerCase();
+      const ext = contentValidation.extension;
+      const mimeType = contentValidation.canonicalMimeType;
       const storageKey = `documents/${clinicId}/${patientId}/${crypto.randomUUID()}${ext}`;
 
       // Encrypt at rest with a per-file envelope key when a document encryption
@@ -218,7 +230,7 @@ router.post(
       await uploadFile({
         storageKey,
         buffer: bytesToStore,
-        mimeType: req.file.mimetype,
+        mimeType,
       });
 
       let doc;
@@ -229,8 +241,8 @@ router.post(
         if (!/^[a-f\d]{24}$/i.test(documentId)) {
           return res.status(400).json({ error: 'ValidationError', message: 'Invalid document ID' });
         }
-        // Update existing document (new version)
-        const existing = await DocumentModel.findById(documentId);
+        // Update existing document (new version) scoped to clinic
+        const existing = await DocumentModel.findOne({ _id: documentId, clinicId });
         if (!existing) {
           return res.status(404).json({ error: 'NotFound', message: 'Document not found.' });
         }
@@ -265,8 +277,8 @@ router.post(
         doc = await DocumentModel.findByIdAndUpdate(
           documentId,
           {
-            fileName: req.file.originalname,
-            mimeType: req.file.mimetype,
+            fileName: path.basename(req.file.originalname),
+            mimeType,
             sizeBytes: req.file.size,
             storageKey,
             currentVersion: version,
@@ -285,8 +297,8 @@ router.post(
           patientId,
           clinicId,
           uploadedBy: req.user!.userId,
-          fileName: req.file.originalname,
-          mimeType: req.file.mimetype,
+          fileName: path.basename(req.file.originalname),
+          mimeType,
           sizeBytes: req.file.size,
           storageKey,
           documentType,
@@ -304,8 +316,8 @@ router.post(
           patientId,
           clinicId,
           uploadedBy: req.user!.userId,
-          fileName: req.file.originalname,
-          mimeType: req.file.mimetype,
+          fileName: path.basename(req.file.originalname),
+          mimeType,
           sizeBytes: req.file.size,
           storageKey,
           documentType,
@@ -336,7 +348,7 @@ router.post(
         action: documentId ? 'new_version' : 'upload',
         req,
         metadata: {
-          mimeType: req.file.mimetype,
+          mimeType,
           sizeBytes: req.file.size,
           encrypted: Boolean(encryption),
         },

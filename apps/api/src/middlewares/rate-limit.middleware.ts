@@ -5,6 +5,7 @@ import logger from '../utils/logger';
 import { rateLimitHitsTotal } from '../services/metrics.service';
 import { config } from '@medisync/config';
 
+import { env } from '@api/config/env';
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface RateLimitConfig {
   /** Unique limiter name, used as the metrics label and Redis key prefix. */
@@ -43,7 +44,7 @@ function setStoreBackend(backend: 'memory' | 'redis'): void {
 }
 
 // ── Production fail-closed state ─────────────────────────────────────────────
-const isProduction = (): boolean => process.env.NODE_ENV === 'production';
+const isProduction = (): boolean => env.NODE_ENV === 'production';
 
 // When true, the instance must be considered unready (Redis store unavailable
 // in production). Readiness probes should consult isRateLimitStoreReady().
@@ -70,7 +71,7 @@ let redisClient: RedisClientType | null = null;
 let redisReady = false;
 
 function getRedisClient(): RedisClientType | null {
-  const redisUrl = process.env.REDIS_URL;
+  const redisUrl = env.REDIS_URL;
   if (!redisUrl) {
     if (isProduction()) {
       markStoreUnavailable('REDIS_URL is not configured');
@@ -240,13 +241,79 @@ const memorySweeper = setInterval(() => {
 }, MEMORY_SWEEP_MS);
 if (typeof memorySweeper.unref === 'function') memorySweeper.unref();
 
+// ── Key construction ──────────────────────────────────────────────────────────
+// Redis keys are built from untrusted identifiers (clinic IDs, role names,
+// emails, IPs). Raw interpolation lets a crafted identifier containing the
+// separator collide with another tenant's bucket (e.g. clinic "a:b" vs
+// clinic "a" + role "b") or inject wildcard characters that widen eviction
+// patterns. Every segment is therefore validated and percent-encoded so the
+// resulting key is unambiguous and collision-free.
+const SAFE_IDENTIFIER = /^[A-Za-z0-9._-]{1,128}$/;
+const MAX_BUCKET_SEGMENT_LENGTH = 256;
+
+/** Returns true when an identifier is a well-formed clinic/role/user id. */
+export function isValidIdentifier(value: unknown): value is string {
+  return typeof value === 'string' && SAFE_IDENTIFIER.test(value);
+}
+
+/**
+ * Encodes a single key segment. Valid identifiers are passed through
+ * unchanged (preserving existing key shapes); anything else is percent-encoded
+ * so separators, wildcards and control characters cannot alter key structure.
+ */
+export function encodeKeySegment(segment: string): string {
+  const raw = typeof segment === 'string' ? segment : String(segment ?? '');
+  if (SAFE_IDENTIFIER.test(raw)) return raw;
+  const truncated = raw.slice(0, MAX_BUCKET_SEGMENT_LENGTH);
+  return encodeURIComponent(truncated).replace(/[.*+?^${}()|[\]\\]/g, (c) =>
+    `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+  );
+}
+
+/**
+ * Builds a namespaced rate-limit key from a limiter name and bucket segments.
+ * Segments are encoded individually and joined with ':' so that no segment can
+ * forge the boundary of another.
+ */
+export function buildRateLimitKey(limiterName: string, ...segments: string[]): string {
+  const parts = [encodeKeySegment(limiterName), ...segments.map(encodeKeySegment)];
+  return `rl:${parts.join(':')}`;
+}
+
+/**
+ * Validates a clinic identifier before it is used in a rate-limit bucket.
+ * Malformed or missing identifiers fall back to the caller-supplied fallback
+ * (typically the client IP) so they can never share a bucket with a real
+ * tenant, and are never logged verbatim.
+ */
+export function resolveClinicIdentifier(
+  clinicId: unknown,
+  fallback: string
+): string {
+  if (isValidIdentifier(clinicId)) return clinicId;
+  if (clinicId !== undefined && clinicId !== null && clinicId !== '') {
+    logger.warn('[rate-limit] Rejected malformed clinic identifier for bucket key');
+  }
+  return fallback;
+}
+
+/** Validates a role identifier before it is used in a rate-limit bucket. */
+export function resolveRoleIdentifier(role: unknown, fallback: string): string {
+  if (isValidIdentifier(role)) return role;
+  if (role !== undefined && role !== null && role !== '') {
+    logger.warn('[rate-limit] Rejected malformed role identifier for bucket key');
+  }
+  return fallback;
+}
+
 // ── Core sliding-window check ─────────────────────────────────────────────────
 async function checkLimit(
   config: RateLimitConfig,
   bucketKey: string
 ): Promise<RateLimitResult> {
-  const key = `rl:${config.name}:${bucketKey}`;
+  const key = buildRateLimitKey(config.name, bucketKey);
   const client = getRedisClient();
+=======
   if (client) {
     try {
       return await checkRedis(client, key, config.windowMs, config.max);
@@ -322,8 +389,18 @@ export function createRateLimiter(config: RateLimitConfig) {
 
 // ── Per-route configurations ──────────────────────────────────────────────────
 const ipKey = (req: Request): string => req.ip ?? 'unknown';
-const userKey = (req: Request): string => req.user?.userId ?? req.ip ?? 'unknown';
-const clinicKey = (req: Request): string => req.user?.clinicId ?? req.ip ?? 'unknown';
+const userKey = (req: Request): string => {
+  const userId = req.user?.userId;
+  if (isValidIdentifier(userId)) return userId;
+  return req.ip ?? 'unknown';
+};
+const clinicKey = (req: Request): string =>
+  resolveClinicIdentifier(req.user?.clinicId, req.ip ?? 'unknown');
+const clinicRoleKey = (req: Request): string => {
+  const clinic = resolveClinicIdentifier(req.user?.clinicId, req.ip ?? 'unknown');
+  const role = resolveRoleIdentifier((req.user as { role?: unknown } | undefined)?.role, 'unknown');
+  return `${clinic}:${role}`;
+};
 
 // Rate-limit thresholds are sourced from the centralized config so they can be
 // tuned per environment via env vars (see packages/config/index.ts).
@@ -374,8 +451,12 @@ export const portalLoginLimiter = createRateLimiter({
     error: 'TooManyRequests',
     message: 'Too many portal login attempts. Try again later.',
   },
-  keyGenerator: (req: Request) =>
-    `${req.ip ?? 'unknown'}:${String((req.body as any)?.email ?? '').toLowerCase()}`,
+  keyGenerator: (req: Request) => {
+    const email = String((req.body as { email?: unknown } | undefined)?.email ?? '')
+      .trim()
+      .toLowerCase();
+    return `${req.ip ?? 'unknown'}:${email}`;
+  },
 });
 
 // Portal unlock: 5 req / 15 min per IP
@@ -442,6 +523,15 @@ export const reportGenerationLimiter = createRateLimiter({
   max: rl.reportGeneration.max,
   message: { error: 'TooManyRequests', message: 'Report generation limit: 10 per hour. Try again later.' },
   keyGenerator: userKey,
+});
+
+// Clinic-scoped role limiter: 60 req / 1 min per clinic+role
+export const clinicRoleLimiter = createRateLimiter({
+  name: 'clinic-role',
+  windowMs: rl.general.windowMs,
+  max: rl.general.max,
+  message: { error: 'TooManyRequests', message: 'Too many requests for this role. Try again later.' },
+  keyGenerator: clinicRoleKey,
 });
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
