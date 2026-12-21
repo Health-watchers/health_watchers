@@ -190,7 +190,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build image for scanning
-        run: docker build -t health-watchers:scan .
+        run: docker build -f apps/api/Dockerfile.prod -t health-watchers:scan .
       - name: Run Trivy container scan
         uses: aquasecurity/trivy-action@master
         with:
@@ -234,6 +234,27 @@ jobs:
         run: npm ci
       - name: Check license compliance
         run: npx license-checker --failOn 'GPL-3.0;AGPL-3.0;SSPL-1.0' --summary
+
+  security-tests:
+    name: API Security & Tenant Isolation Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Run API security test suite
+        run: npm run test:security --workspace=api
+        env:
+          NODE_ENV: test
+          JWT_ACCESS_TOKEN_SECRET: test-access-secret-32-chars-long!!
+          JWT_REFRESH_TOKEN_SECRET: test-refresh-secret-32-chars-long!
+          API_PORT: '3001'
 
   aggregate-report:
     name: Security Report Aggregation
