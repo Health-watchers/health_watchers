@@ -49,7 +49,7 @@ services:
 
   redis:
     profiles: ["core"]
-    image: redis:7.2-alpine
+    image: redis:7.4-alpine
     container_name: health-watchers-redis
     restart: unless-stopped
     ports:
@@ -168,7 +168,7 @@ services:
 
   jaeger:
     profiles: ["dev-tools", "tools"]
-    image: jaegertracing/all-in-one:1.57
+    image: jaegertracing/all-in-one:1.60
     container_name: health-watchers-jaeger
     restart: unless-stopped
     ports:
@@ -203,7 +203,7 @@ services:
 
   prometheus:
     profiles: ["monitoring"]
-    image: prom/prometheus:v2.51.2
+    image: prom/prometheus:v2.55.1
     container_name: health-watchers-prometheus
     restart: unless-stopped
     ports:
@@ -241,7 +241,7 @@ services:
 
   alertmanager:
     profiles: ["monitoring"]
-    image: prom/alertmanager:v0.27.0
+    image: prom/alertmanager:v0.35.1
     container_name: health-watchers-alertmanager
     restart: unless-stopped
     command:
@@ -266,7 +266,7 @@ services:
 
   grafana:
     profiles: ["monitoring"]
-    image: grafana/grafana:10.4.2
+    image: grafana/grafana:10.4.19
     container_name: health-watchers-grafana
     restart: unless-stopped
     ports:
@@ -300,7 +300,7 @@ services:
 
   node-exporter:
     profiles: ["monitoring"]
-    image: prom/node-exporter:v1.7.0
+    image: prom/node-exporter:v1.13.1
     container_name: health-watchers-node-exporter
     restart: unless-stopped
     command:
@@ -326,7 +326,7 @@ services:
 
   elasticsearch:
     profiles: ["elk"]
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
     container_name: health-watchers-elasticsearch
     restart: unless-stopped
     environment:
@@ -369,7 +369,7 @@ services:
 
   logstash:
     profiles: ["elk"]
-    image: docker.elastic.co/logstash/logstash:8.13.0
+    image: docker.elastic.co/logstash/logstash:8.19.26
     container_name: health-watchers-logstash
     restart: unless-stopped
     depends_on:
@@ -404,7 +404,7 @@ services:
 
   kibana:
     profiles: ["elk"]
-    image: docker.elastic.co/kibana/kibana:8.13.0
+    image: docker.elastic.co/kibana/kibana:8.19.26
     container_name: health-watchers-kibana
     restart: unless-stopped
     depends_on:
@@ -439,7 +439,7 @@ services:
 
   elk-setup:
     profiles: ["elk"]
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
     container_name: health-watchers-elk-setup
     restart: 'no'
     depends_on:
@@ -651,7 +651,7 @@ services:
 
   mongodb-exporter:
     profiles: ["replica", "monitoring"]
-    image: percona/mongodb_exporter:0.40.0
+    image: percona/mongodb_exporter:0.56.0
     container_name: health-watchers-mongodb-exporter
     restart: unless-stopped
     environment:
