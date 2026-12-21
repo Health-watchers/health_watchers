@@ -114,6 +114,22 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
+/**
+ * Returns true when the token is structurally usable: a JWT with a decodable
+ * payload that is not expired. Malformed or expired tokens are treated as
+ * unauthenticated so we never bounce a user between login and a protected page.
+ */
+function isUsableToken(token: string | undefined): boolean {
+  if (!token) return false;
+  const payload = decodeJwtPayload(token);
+  if (!payload) return false;
+  const exp = payload.exp;
+  if (typeof exp === 'number' && exp * 1000 <= Date.now()) {
+    return false;
+  }
+  return true;
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -149,14 +165,15 @@ export function middleware(request: NextRequest) {
   if (pathname === '/portal' || pathname.startsWith('/portal/')) {
     const isPortalPublic = matchesPrefix(pathname, PORTAL_PUBLIC);
     const portalToken = request.cookies.get('portalAccessToken')?.value;
+    const hasValidPortalToken = isUsableToken(portalToken);
 
-    if (!portalToken && !isPortalPublic) {
+    if (!hasValidPortalToken && !isPortalPublic) {
       const loginUrl = new URL(PORTAL_LOGIN, request.url);
       // Store the intended URL so login can redirect back after auth
       loginUrl.searchParams.set('returnTo', pathname);
       return redirectWithHeaders(loginUrl);
     }
-    if (portalToken && isPortalPublic) {
+    if (hasValidPortalToken && isPortalPublic) {
       // If a returnTo was stored (e.g. deep link), honour it after login
       const returnTo = request.nextUrl.searchParams.get('returnTo');
       const safeReturnTo =
@@ -176,10 +193,11 @@ export function middleware(request: NextRequest) {
 
   // ── Staff routes ──────────────────────────────────────────────────────────
   const accessToken = request.cookies.get('accessToken')?.value;
+  const hasValidAccessToken = isUsableToken(accessToken);
   const portalToken = request.cookies.get('portalAccessToken')?.value;
   const isPublic = isStaffPublic(pathname);
 
-  if (!accessToken && !isPublic) {
+  if (!hasValidAccessToken && !isPublic) {
     // A signed-in portal user attempting to visit staff routes is sent back to the portal
     if (portalToken) {
       return redirectWithHeaders(new URL(PORTAL_DASHBOARD, request.url));
@@ -188,11 +206,11 @@ export function middleware(request: NextRequest) {
     loginUrl.searchParams.set('returnTo', pathname);
     return redirectWithHeaders(loginUrl);
   }
-  if (accessToken && isPublic) {
+  if (hasValidAccessToken && isPublic) {
     return redirectWithHeaders(new URL('/', request.url));
   }
 
-  if (accessToken) {
+  if (hasValidAccessToken && accessToken) {
     const payload = decodeJwtPayload(accessToken);
 
     // ── Onboarding guard ────────────────────────────────────────────────────

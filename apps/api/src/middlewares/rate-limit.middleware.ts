@@ -313,7 +313,6 @@ async function checkLimit(
 ): Promise<RateLimitResult> {
   const key = buildRateLimitKey(config.name, bucketKey);
   const client = getRedisClient();
-=======
   if (client) {
     try {
       return await checkRedis(client, key, config.windowMs, config.max);

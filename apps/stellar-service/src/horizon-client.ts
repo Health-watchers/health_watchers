@@ -34,6 +34,34 @@ export const horizonCircuitBreakerState = new client.Gauge({
   registers: [register],
 });
 
+export const horizonSequenceConflictsTotal = new client.Counter({
+  name: 'horizon_sequence_conflicts_total',
+  help: 'Total number of stale sequence-number (tx_bad_seq) conflicts observed',
+  labelNames: ['account'] as const,
+  registers: [register],
+});
+
+export const horizonSequenceRetriesTotal = new client.Counter({
+  name: 'horizon_sequence_retries_total',
+  help: 'Total number of sequence-number recovery retries attempted',
+  labelNames: ['account'] as const,
+  registers: [register],
+});
+
+export const horizonSequenceRetriesExhaustedTotal = new client.Counter({
+  name: 'horizon_sequence_retries_exhausted_total',
+  help: 'Total number of submissions that exhausted sequence-number recovery retries',
+  labelNames: ['account'] as const,
+  registers: [register],
+});
+
+export const horizonSequenceStateGauge = new client.Gauge({
+  name: 'horizon_sequence_state',
+  help: 'Last known next sequence number per source account (redacted label)',
+  labelNames: ['account'] as const,
+  registers: [register],
+});
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 /**
@@ -80,6 +108,110 @@ const CIRCUIT_BREAKER_RESET_MS = 60_000; // try again after 60 s
 const SLOW_RESPONSE_THRESHOLD_MS = 5_000; // treat as failure if > 5 s
 const HEALTH_CHECK_INTERVAL_MS = 30_000;
 const HEALTH_CHECK_TIMEOUT_MS = 5_000;
+
+// Sequence-number recovery tuning
+const SEQUENCE_MAX_RETRIES = 4;
+const SEQUENCE_BASE_BACKOFF_MS = 100;
+const SEQUENCE_MAX_BACKOFF_MS = 2_000;
+
+// ── Sequence-number recovery types ────────────────────────────────────────────
+
+/** Minimal transaction-like shape required for sequence-number allocation. */
+export interface SequencedTransaction {
+  sequence: string;
+  sign?: (...args: any[]) => any;
+}
+
+/** Result of a submission attempt, normalized across Horizon response shapes. */
+export interface SubmissionResult {
+  hash?: string;
+  ledger?: number;
+  successful?: boolean;
+  result_codes?: {
+    transaction?: string;
+    operations?: string[];
+  };
+  [key: string]: unknown;
+}
+
+/**
+ * Deterministic, retryable error surfaced when sequence-number recovery
+ * exhausts its bounded retries. Callers can safely retry the whole submission.
+ */
+export class SequenceRecoveryError extends Error {
+  public readonly code = 'SEQUENCE_RECOVERY_EXHAUSTED';
+  public readonly retryable = true;
+  public readonly attempts: number;
+  public readonly account: string;
+
+  constructor(account: string, attempts: number, cause?: Error) {
+    super(
+      `Sequence-number recovery exhausted after ${attempts} attempts for account ${redactAccount(account)}`
+    );
+    this.name = 'SequenceRecoveryError';
+    this.attempts = attempts;
+    this.account = redactAccount(account);
+    if (cause) {
+      (this as { cause?: Error }).cause = cause;
+    }
+  }
+}
+
+/** Raised when Horizon returns a malformed account/sequence payload. */
+export class MalformedSequenceError extends Error {
+  public readonly code = 'MALFORMED_SEQUENCE';
+  public readonly retryable = false;
+
+  constructor(reason: string) {
+    super(`Malformed Horizon sequence response: ${reason}`);
+    this.name = 'MalformedSequenceError';
+  }
+}
+
+/**
+ * Redact an account public key for safe logging/metrics. Keeps a short prefix
+ * and suffix so operators can correlate without exposing the full identifier.
+ */
+export function redactAccount(account: string): string {
+  if (!account || typeof account !== 'string') return 'unknown';
+  if (account.length <= 8) return '***';
+  return `${account.slice(0, 4)}…${account.slice(-4)}`;
+}
+
+function isStaleSequenceError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as {
+    message?: string;
+    response?: { data?: { extras?: { result_codes?: { transaction?: string } } } };
+    extras?: { result_codes?: { transaction?: string } };
+  };
+  const txCode =
+    err.response?.data?.extras?.result_codes?.transaction ??
+    err.extras?.result_codes?.transaction;
+  if (txCode === 'tx_bad_seq') return true;
+  const message = typeof err.message === 'string' ? err.message : '';
+  return /tx_bad_seq/i.test(message);
+}
+
+function parseSequence(value: unknown): bigint {
+  if (typeof value === 'string') {
+    if (!/^\d+$/.test(value.trim())) {
+      throw new MalformedSequenceError(`non-numeric sequence "${String(value).slice(0, 32)}"`);
+    }
+    return BigInt(value.trim());
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || !Number.isInteger(value) || value < 0) {
+      throw new MalformedSequenceError(`invalid numeric sequence "${String(value)}"`);
+    }
+    return BigInt(value);
+  }
+  throw new MalformedSequenceError('missing sequence');
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 // ── ResilientHorizonClient ────────────────────────────────────────────────────
 
@@ -457,6 +589,157 @@ class ResilientHorizonClient {
         ) ?? sourceAssets[0];
       return ResilientHorizonClient.normalizePathRecord(record, srcAsset, destinationAsset);
     });
+  }
+
+  // ── Sequence-number coordination ────────────────────────────────────────────
+
+  /**
+   * Per-account promise-chain mutex. Only one submission per source account is
+   * in flight at a time so concurrent workers cannot race on sequence numbers.
+   */
+  private accountLocks = new Map<string, Promise<unknown>>();
+
+  /** Last known next sequence number per source account. */
+  private sequenceCache = new Map<string, bigint>();
+
+  private async withAccountLock<T>(account: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.accountLocks.get(account) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = previous.then(() => current);
+    this.accountLocks.set(account, chained);
+
+    try {
+      await previous.catch(() => undefined);
+      return await fn();
+    } finally {
+      release();
+      // Clean up the map entry once this lock is the tail of the chain.
+      if (this.accountLocks.get(account) === chained) {
+        this.accountLocks.delete(account);
+      }
+    }
+  }
+
+  /**
+   * Fetch the account from Horizon and reconcile the cached next sequence
+   * number. Rejects malformed payloads without mutating cached state.
+   */
+  private async reconcileSequence(server: Horizon.Server, account: string): Promise<bigint> {
+    const accountResponse = (await server.loadAccount(account)) as unknown as {
+      sequence?: unknown;
+      sequenceNumber?: unknown;
+    };
+    const rawSequence = accountResponse?.sequence ?? accountResponse?.sequenceNumber;
+    const current = parseSequence(rawSequence);
+    const next = current + 1n;
+    this.sequenceCache.set(account, next);
+    horizonSequenceStateGauge.set({ account: redactAccount(account) }, Number(next));
+    return next;
+  }
+
+  /**
+   * Allocate the next sequence number for `account`, fetching from Horizon when
+   * no cached value exists. Serialized per account.
+   */
+  async allocateSequenceNumber(account: string): Promise<string> {
+    return this.withAccountLock(account, async () => {
+      const cached = this.sequenceCache.get(account);
+      if (cached !== undefined) {
+        const next = cached + 1n;
+        this.sequenceCache.set(account, next);
+        horizonSequenceStateGauge.set({ account: redactAccount(account) }, Number(next));
+        return next.toString();
+      }
+      const server = this.getServer();
+      const next = await this.reconcileSequence(server, account);
+      return next.toString();
+    });
+  }
+
+  /** Reset cached sequence state for an account (e.g. after a terminal error). */
+  resetSequenceState(account: string): void {
+    this.sequenceCache.delete(account);
+  }
+
+  /**
+   * Submit a transaction for `account` with sequence-number recovery.
+   *
+   * - Serializes submissions per account via a promise-chain mutex.
+   * - Allocates/reconciles the next sequence number before submission.
+   * - On `tx_bad_seq`, re-fetches the account, reconciles local state, and
+   *   retries with bounded exponential backoff.
+   * - Throws a deterministic, retryable {@link SequenceRecoveryError} once
+   *   retries are exhausted.
+   */
+  async submitTransactionWithSequenceRecovery<T extends SequencedTransaction>(
+    account: string,
+    buildTransaction: (sequence: string) => Promise<T> | T,
+    submit: (tx: T, server: Horizon.Server) => Promise<SubmissionResult>,
+    operationName = 'submitTransaction'
+  ): Promise<SubmissionResult> {
+    return this.withAccountLock(account, async () => {
+      const redacted = redactAccount(account);
+      let lastError: Error | undefined;
+
+      for (let attempt = 0; attempt <= SEQUENCE_MAX_RETRIES; attempt++) {
+        const server = this.getServer();
+        let sequence: string;
+        try {
+          sequence = await this.allocateSequenceNumber(account);
+        } catch (error) {
+          if (error instanceof MalformedSequenceError) throw error;
+          lastError = error as Error;
+          if (attempt === SEQUENCE_MAX_RETRIES) break;
+          await sleep(this.backoffDelay(attempt));
+          continue;
+        }
+
+        try {
+          const tx = await buildTransaction(sequence);
+          return await submit(tx, server);
+        } catch (error) {
+          lastError = error as Error;
+          if (!isStaleSequenceError(error)) {
+            throw error;
+          }
+
+          horizonSequenceConflictsTotal.inc({ account: redacted });
+          logger.warn(
+            { account: redacted, attempt, operation: operationName },
+            'Stale sequence number detected — reconciling and retrying'
+          );
+
+          // Invalidate cache and reconcile from Horizon before retrying.
+          this.sequenceCache.delete(account);
+          try {
+            await this.reconcileSequence(server, account);
+          } catch (reconcileError) {
+            if (reconcileError instanceof MalformedSequenceError) throw reconcileError;
+            lastError = reconcileError as Error;
+          }
+
+          if (attempt === SEQUENCE_MAX_RETRIES) break;
+
+          horizonSequenceRetriesTotal.inc({ account: redacted });
+          await sleep(this.backoffDelay(attempt));
+        }
+      }
+
+      horizonSequenceRetriesExhaustedTotal.inc({ account: redacted });
+      logger.error(
+        { account: redacted, operation: operationName, attempts: SEQUENCE_MAX_RETRIES + 1 },
+        'Sequence-number recovery exhausted'
+      );
+      throw new SequenceRecoveryError(account, SEQUENCE_MAX_RETRIES + 1, lastError);
+    });
+  }
+
+  private backoffDelay(attempt: number): number {
+    const delay = SEQUENCE_BASE_BACKOFF_MS * Math.pow(2, attempt);
+    return Math.min(delay, SEQUENCE_MAX_BACKOFF_MS);
   }
 
   /**

@@ -65,7 +65,6 @@ export default function PortalRecordsPage() {
   if (!record) return <p className="text-red-500 dark:text-red-400">Could not load your records.</p>;
 
   const downloadUrl = `${API_URL}/api/v1/export/patient/${record._id}/pdf`;
-=======
 
   return (
     <div className="space-y-6">
