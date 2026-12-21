@@ -1,4 +1,5 @@
 import logger from '@api/utils/logger';
+import { correlationFields } from '@api/utils/correlation';
 import { sendPaymentConfirmationEmail } from '@api/lib/email.service';
 import { UserModel } from '@api/modules/auth/models/user.model';
 import { PaymentRecordModel } from '../models/payment-record.model';
@@ -141,7 +142,10 @@ export async function confirmPayment(opts: ConfirmPaymentOptions): Promise<Confi
     return { status: 'not_found' };
   }
 
-  logger.info({ intentId, txHash }, 'payment-confirmation-service: payment confirmed');
+  logger.info(
+    { intentId, txHash, ...correlationFields({ paymentId: String(updated._id) }) },
+    'payment-confirmation-service: payment confirmed'
+  );
   paymentsConfirmedTotal.inc({ currency: updated.assetCode ?? 'XLM' });
   if (outboxEventId) dispatchCommittedOutboxEvents([outboxEventId]);
 

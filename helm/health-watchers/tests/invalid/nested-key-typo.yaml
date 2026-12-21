@@ -1,0 +1,4 @@
+# expect: minReplica
+api:
+  hpa:
+    minReplica: 2

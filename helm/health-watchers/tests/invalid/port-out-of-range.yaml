@@ -1,0 +1,4 @@
+# expect: api.service.port
+api:
+  service:
+    port: 70000

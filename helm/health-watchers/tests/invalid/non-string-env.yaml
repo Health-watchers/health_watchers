@@ -1,0 +1,4 @@
+# expect: API_PORT
+api:
+  env:
+    API_PORT: 3001

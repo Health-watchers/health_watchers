@@ -15,6 +15,11 @@ on:
         description: 'Version/Tag to deploy (leave empty for latest)'
         required: false
         type: string
+      first_deploy:
+        description: 'First production deployment (no previous revision to roll back to yet)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -197,6 +202,21 @@ jobs:
             mongodump --out /backup/$(date +%Y%m%d-%H%M%S) || echo "Backup skipped"
 
           echo "✅ Backup created"
+
+      - name: Rollback dry-run verification
+        env:
+          FIRST_DEPLOY: ${{ inputs.first_deploy }}
+        run: |
+          echo "🧪 Verifying rollback is possible before activating..."
+
+          # Read-only: `kubectl get`, `rollout history` and `rollout undo --dry-run=server`.
+          # Also requires every migration to be reversible.
+          EXTRA=()
+          if [ "$FIRST_DEPLOY" = "true" ]; then EXTRA+=(--first-deploy); fi
+          node scripts/deploy/rollback-dry-run.js \
+            --namespace health-watchers \
+            --deployments api,stellar-service,web \
+            "${EXTRA[@]}"
 
       - name: Update image in Kubernetes
         run: |

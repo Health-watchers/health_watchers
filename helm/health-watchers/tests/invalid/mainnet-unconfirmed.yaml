@@ -1,0 +1,5 @@
+# expect: MAINNET_CONFIRMED
+stellarService:
+  env:
+    STELLAR_NETWORK: mainnet
+    MAINNET_CONFIRMED: "false"

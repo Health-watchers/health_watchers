@@ -1,0 +1,3 @@
+# expect: api.replicaCount
+api:
+  replicaCount: 0

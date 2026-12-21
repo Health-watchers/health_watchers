@@ -1,0 +1,3 @@
+# expect: ingress.host
+ingress:
+  host: "not a host"
