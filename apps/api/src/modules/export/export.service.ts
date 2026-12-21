@@ -8,6 +8,7 @@ import { UserModel } from '@api/modules/auth/models/user.model';
 import { Types } from 'mongoose';
 import logger from '@api/utils/logger';
 import { anonymize, anonymizeBatch, AnonymizationLevel } from '@health-watchers/anonymize';
+import { neutralizeCsvFormula } from '@api/utils/csv-formula-guard';
 
 // ─── Sanitization ──────────────────────────────────────────────────────────
 
@@ -277,7 +278,7 @@ function buildPatientCsv(patients: any[]): string {
       p.isActive,
       formatDateField(p.createdAt, false),
     ]
-      .map((v) => `"${(v == null ? '' : String(v)).replace(/"/g, '""')}"`)
+      .map((v) => `"${neutralizeCsvFormula(v == null ? '' : String(v)).replace(/"/g, '""')}"`)
       .join(',')
   );
   return [header, ...rows].join('\n');

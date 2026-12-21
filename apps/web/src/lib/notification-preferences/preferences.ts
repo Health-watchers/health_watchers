@@ -207,6 +207,145 @@ export function setQuietHours(
   return { ...preferences, quietHours };
 }
 
+export type NotificationPreferencesPatch = {
+  types?: Partial<Record<NotificationTypeKey, boolean>>;
+  channels?: Partial<Record<NotificationChannel, boolean>>;
+  frequency?: NotificationFrequency;
+  content?: NotificationContent;
+  quietHours?: Partial<QuietHours>;
+  digestTime?: string;
+  unsubscribeAll?: boolean;
+};
+
+const VALID_FREQUENCIES = new Set<string>(Object.keys(FREQUENCY_LABELS));
+const VALID_CONTENTS = new Set<string>(Object.keys(CONTENT_LABELS));
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Issue #2048 — deep-merge a partial preferences patch into existing
+ * preferences. Only defined channel and quiet-hours fields are applied so a
+ * partial profile update can never wipe unspecified preferences.
+ */
+export function mergeNotificationPreferences(
+  existing: NotificationPreferences,
+  patch: NotificationPreferencesPatch | null | undefined
+): NotificationPreferences {
+  if (patch === null || patch === undefined) return existing;
+  if (!isPlainObject(patch)) {
+    throw new Error('Invalid notification preferences patch');
+  }
+
+  const merged: NotificationPreferences = {
+    ...existing,
+    types: { ...existing.types },
+    channels: { ...existing.channels },
+    quietHours: { ...existing.quietHours },
+  };
+
+  if (patch.types !== undefined) {
+    if (!isPlainObject(patch.types)) {
+      throw new Error('Invalid notification types patch');
+    }
+    for (const [key, value] of Object.entries(patch.types)) {
+      if (value === undefined) continue;
+      if (!TYPE_INDEX.has(key as NotificationTypeKey)) {
+        throw new Error(`Unknown notification type: ${key}`);
+      }
+      if (typeof value !== 'boolean') {
+        throw new Error(`Invalid value for notification type: ${key}`);
+      }
+      merged.types[key as NotificationTypeKey] = value;
+    }
+  }
+
+  if (patch.channels !== undefined) {
+    if (!isPlainObject(patch.channels)) {
+      throw new Error('Invalid notification channels patch');
+    }
+    for (const [key, value] of Object.entries(patch.channels)) {
+      if (value === undefined) continue;
+      if (!CHANNEL_INDEX.has(key as NotificationChannel)) {
+        throw new Error(`Unknown notification channel: ${key}`);
+      }
+      if (typeof value !== 'boolean') {
+        throw new Error(`Invalid value for notification channel: ${key}`);
+      }
+      merged.channels[key as NotificationChannel] = value;
+    }
+  }
+
+  if (patch.frequency !== undefined) {
+    if (typeof patch.frequency !== 'string' || !VALID_FREQUENCIES.has(patch.frequency)) {
+      throw new Error(`Invalid notification frequency: ${String(patch.frequency)}`);
+    }
+    merged.frequency = patch.frequency;
+  }
+
+  if (patch.content !== undefined) {
+    if (typeof patch.content !== 'string' || !VALID_CONTENTS.has(patch.content)) {
+      throw new Error(`Invalid notification content: ${String(patch.content)}`);
+    }
+    merged.content = patch.content;
+  }
+
+  if (patch.digestTime !== undefined) {
+    if (typeof patch.digestTime !== 'string' || !TIME_PATTERN.test(patch.digestTime)) {
+      throw new Error(`Invalid digest time: ${String(patch.digestTime)}`);
+    }
+    merged.digestTime = patch.digestTime;
+  }
+
+  if (patch.unsubscribeAll !== undefined) {
+    if (typeof patch.unsubscribeAll !== 'boolean') {
+      throw new Error('Invalid unsubscribeAll value');
+    }
+    merged.unsubscribeAll = patch.unsubscribeAll;
+  }
+
+  if (patch.quietHours !== undefined) {
+    if (!isPlainObject(patch.quietHours)) {
+      throw new Error('Invalid quiet hours patch');
+    }
+    const quietPatch = patch.quietHours;
+    if (quietPatch.enabled !== undefined) {
+      if (typeof quietPatch.enabled !== 'boolean') {
+        throw new Error('Invalid quiet hours enabled value');
+      }
+      merged.quietHours.enabled = quietPatch.enabled;
+    }
+    if (quietPatch.start !== undefined) {
+      if (typeof quietPatch.start !== 'string' || !TIME_PATTERN.test(quietPatch.start)) {
+        throw new Error(`Invalid quiet hours start: ${String(quietPatch.start)}`);
+      }
+      merged.quietHours.start = quietPatch.start;
+    }
+    if (quietPatch.end !== undefined) {
+      if (typeof quietPatch.end !== 'string' || !TIME_PATTERN.test(quietPatch.end)) {
+        throw new Error(`Invalid quiet hours end: ${String(quietPatch.end)}`);
+      }
+      merged.quietHours.end = quietPatch.end;
+    }
+    if (quietPatch.timezone !== undefined) {
+      if (typeof quietPatch.timezone !== 'string' || quietPatch.timezone.trim() === '') {
+        throw new Error('Invalid quiet hours timezone');
+      }
+      merged.quietHours.timezone = quietPatch.timezone;
+    }
+    if (quietPatch.allowCriticalOverride !== undefined) {
+      if (typeof quietPatch.allowCriticalOverride !== 'boolean') {
+        throw new Error('Invalid quiet hours allowCriticalOverride value');
+      }
+      merged.quietHours.allowCriticalOverride = quietPatch.allowCriticalOverride;
+    }
+  }
+
+  return merged;
+}
+
 export function countEnabledTypes(preferences: NotificationPreferences): number {
   return Object.values(preferences.types).filter(Boolean).length;
 }

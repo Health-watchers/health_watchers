@@ -212,3 +212,227 @@ export interface CreatePaymentIntentInput {
   sponsorFee?: boolean;
   idempotencyKey?: string;
 }
+
+// ── Encounters ───────────────────────────────────────────────────────────────
+
+export type EncounterStatus = 'in-progress' | 'completed' | 'cancelled' | 'pending-cosign';
+
+export interface EncounterVitals {
+  bloodPressureSystolic?: number;
+  bloodPressureDiastolic?: number;
+  heartRate?: number;
+  temperature?: number;
+  respiratoryRate?: number;
+  oxygenSaturation?: number;
+  weight?: number;
+  height?: number;
+}
+
+export interface Encounter {
+  id: string;
+  patientId: string;
+  doctorId: string;
+  clinicId: string;
+  chiefComplaint: string;
+  symptoms?: string[];
+  diagnosis?: string;
+  icd10Codes?: string[];
+  treatmentPlan?: string;
+  vitals?: EncounterVitals;
+  notes?: string;
+  status?: EncounterStatus | string;
+  followUpDate?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateEncounterInput {
+  patientId: string;
+  chiefComplaint: string;
+  symptoms?: string[];
+  diagnosis?: string;
+  icd10Codes?: string[];
+  treatmentPlan?: string;
+  vitals?: EncounterVitals;
+  notes?: string;
+  /** ISO 8601 date or datetime string. */
+  followUpDate?: string;
+}
+
+export interface UpdateEncounterInput {
+  chiefComplaint?: string;
+  symptoms?: string[];
+  diagnosis?: string;
+  icd10Codes?: string[];
+  treatmentPlan?: string;
+  vitals?: EncounterVitals;
+  notes?: string;
+  status?: EncounterStatus | string;
+  followUpDate?: string;
+}
+
+export interface ListEncountersParams {
+  patientId?: string;
+  doctorId?: string;
+  status?: EncounterStatus | string;
+  page?: number;
+  limit?: number;
+}
+
+// ── Lab Results ──────────────────────────────────────────────────────────────
+
+export type LabResultStatus = 'ordered' | 'collected' | 'in-progress' | 'completed' | 'reviewed' | 'cancelled';
+
+export type LabResultPriority = 'routine' | 'urgent' | 'stat';
+
+export interface LabResultValue {
+  name: string;
+  value: string | number;
+  unit?: string;
+  referenceRange?: string;
+  flag?: 'normal' | 'low' | 'high' | 'critical' | string;
+}
+
+export interface LabResult {
+  id: string;
+  patientId: string;
+  encounterId?: string;
+  clinicId: string;
+  orderedBy?: string;
+  testName: string;
+  testCode?: string;
+  category?: string;
+  priority?: LabResultPriority | string;
+  status: LabResultStatus | string;
+  isCritical?: boolean;
+  results?: LabResultValue[];
+  interpretation?: string;
+  notes?: string;
+  acknowledgedAt?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateLabResultInput {
+  patientId: string;
+  encounterId?: string;
+  testName: string;
+  testCode?: string;
+  category?: string;
+  priority?: LabResultPriority;
+  notes?: string;
+}
+
+export interface SubmitLabResultsInput {
+  results: LabResultValue[];
+  interpretation?: string;
+  notes?: string;
+  isCritical?: boolean;
+}
+
+export interface ListLabResultsParams {
+  patientId?: string;
+  encounterId?: string;
+  status?: LabResultStatus | string;
+  isCritical?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+// ── Documents ────────────────────────────────────────────────────────────────
+
+export interface DocumentRecord {
+  id: string;
+  patientId?: string;
+  encounterId?: string;
+  clinicId: string;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category?: string;
+  tags?: string[];
+  description?: string;
+  version?: number;
+  uploadedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentVersion {
+  version: number;
+  fileName: string;
+  sizeBytes: number;
+  uploadedBy?: string;
+  createdAt: string;
+}
+
+export interface DocumentDownloadInfo {
+  url: string;
+  expiresAt?: string;
+  fileName?: string;
+  mimeType?: string;
+}
+
+export interface UpdateDocumentInput {
+  title?: string;
+  category?: string;
+  tags?: string[];
+  description?: string;
+}
+
+export interface ListDocumentsParams {
+  patientId?: string;
+  encounterId?: string;
+  category?: string;
+  page?: number;
+  limit?: number;
+}
+
+// ── Webhooks ─────────────────────────────────────────────────────────────────
+
+export interface Webhook {
+  id: string;
+  clinicId: string;
+  url: string;
+  events: string[];
+  description?: string;
+  isActive: boolean;
+  /** Returned only on creation or secret rotation. */
+  secret?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  webhookId: string;
+  event: string;
+  statusCode?: number;
+  success: boolean;
+  attemptCount: number;
+  responseTimeMs?: number;
+  error?: string;
+  createdAt: string;
+}
+
+export interface CreateWebhookInput {
+  url: string;
+  events: string[];
+  description?: string;
+  secret?: string;
+}
+
+export interface UpdateWebhookInput {
+  url?: string;
+  events?: string[];
+  description?: string;
+  isActive?: boolean;
+}
+
+export interface ListWebhookDeliveriesParams {
+  page?: number;
+  limit?: number;
+  success?: boolean;
+}

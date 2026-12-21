@@ -33,6 +33,30 @@ for dev and tests. Select a provider with `TELEHEALTH_VIDEO_PROVIDER`
 clear "not configured" error until their SDK adapter and credentials are wired.
 Inject a custom provider in tests with `setVideoProvider()`.
 
+## Meeting links
+
+`meeting-link.service.ts` issues HMAC-signed, expiring, tamper-evident join
+tokens. Tokens are bound to a single session **and** a single participant
+record, and carry an expiry. Link generation is hardened against participant
+expiry and removal:
+
+- **Expired or removed participants are denied.** `POST /sessions/:id/join`
+  (and any link-generation path) refuses to mint or return a token when the
+  participant's own expiry has passed or the participant has been removed from
+  the session, even if the session itself is still active.
+- **Links are revoked/rotated on removal or expiry.** Removing a participant
+  or letting their participation expire invalidates every previously issued
+  token for that participant; a fresh token is only issued after the
+  participant is re-added and re-authorized.
+- **Revoked links cannot be reused.** Revocation is enforced server-side on
+  join, so replaying a still-unexpired URL after removal/expiry fails with the
+  same denial as an unknown token.
+- **No secrets or PHI in logs.** Tokens, signatures and participant PII are
+  never written to application or audit logs; log entries reference only
+  opaque session/participant identifiers.
+- **Minimal responses.** Join responses return only the token, its expiry and
+  the resolved media constraints — no participant profile or PHI fields.
+
 ## Recording & consent
 
 `POST /recording/init` opens consent, `POST /recording/consent` records each

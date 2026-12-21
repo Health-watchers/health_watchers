@@ -103,3 +103,13 @@ startupProbe:            # only for services with slow initialization
 ### Rolling deployments
 
 During a rolling update, new pods stay out of the Service until `/ready` returns `200`, so traffic is never routed to a pod whose database connection is not yet established. Old pods keep serving until their replacements are ready. If a deployment stalls with pods never becoming ready, check `/ready` on the new pods first — a `503` there points at database connectivity or configuration rather than at the application process itself.
+
+## MongoDB replica-set failover
+
+When the MongoDB replica set elects a new primary (planned maintenance, a node restart, or an unplanned failover), the driver briefly loses its writable connection. The API handles this window gracefully instead of surfacing a `500` or leaking driver errors:
+
+- **Transient primary changes** — requests that fail because the primary is changing are answered with **`503 Service Unavailable`** and a **`Retry-After`** header (in seconds) so clients and load balancers can back off and retry. The response body is a generic, retryable error; it never includes connection strings, hostnames, replica-set names, or driver stack traces.
+- **Health and replication endpoints** — `/ready` reports `503` (`{ "status": "not_ready", "database": "down" }`) while the primary is unavailable, and the dependency/replication health views report a **degraded** state until a writable primary is re-elected. Liveness (`/health/live`) is unaffected, so pods are not restarted during a failover.
+- **Recovery** — once the driver reconnects to the new primary, readiness returns to `200` and degraded states clear automatically; no manual intervention or pod restart is required.
+
+Operationally, a burst of `503` responses with `Retry-After` during a replica-set election is expected and self-healing. If `503` responses persist beyond the election window, check replica-set membership and primary election status before treating it as an application fault.

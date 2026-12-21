@@ -1,9 +1,15 @@
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
-import { useAuthStore } from '../stores/auth.store';
 import axios from 'axios';
+import { API_URL } from '../config';
 
 // TODO: Implement full push notification flow for Issue #1461
+
+// Key under which the registered Expo push token is stored, mirroring the
+// 'accessToken'/'refreshToken' keys in auth.service.ts. Written once
+// registerDevice() is implemented (#1461); read here so logout can
+// deregister whatever token, if any, is currently on file.
+const PUSH_TOKEN_KEY = 'expoPushToken';
 
 /**
  * Push notification service for handling device registration and deep linking.
@@ -70,14 +76,30 @@ export class PushNotificationService {
 
   /**
    * Unregister device from push notifications on logout.
-   * TODO: Call DELETE /devices endpoint
+   *
+   * Best-effort: if the deregistration request fails (network outage,
+   * already-expired session, etc.) the local token is still cleared, since
+   * the alternative — leaving a stale token in SecureStore — risks an
+   * unregistered token being treated as still-active on next launch.
+   * Account notifications are not security-sensitive, so this mirrors the
+   * same non-fatal philosophy already used for push delivery failures on
+   * the backend (see notification.service.ts's DeviceNotRegistered handling).
    */
   async unregisterDevice(): Promise<void> {
-    // TODO: Implement:
-    // 1. Get stored token from secure store
-    // 2. DELETE /devices/{device_id} endpoint
-    // 3. Clear stored token
-    // 4. Remove notification listeners
+    const token = await SecureStore.getItemAsync(PUSH_TOKEN_KEY);
+    if (!token) return;
+
+    try {
+      const accessToken = await SecureStore.getItemAsync('accessToken');
+      await axios.delete(`${API_URL}/users/me/push-token`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+        data: { expoPushToken: token },
+      });
+    } catch (error) {
+      console.error('Failed to deregister push token:', error);
+    } finally {
+      await SecureStore.deleteItemAsync(PUSH_TOKEN_KEY);
+    }
   }
 
   /**

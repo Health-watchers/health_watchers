@@ -1,17 +1,36 @@
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import {
   ApiSuccess,
   Appointment,
   CreateAppointmentInput,
+  CreateEncounterInput,
+  CreateLabResultInput,
   CreatePatientInput,
   CreatePaymentIntentInput,
+  CreateWebhookInput,
+  DocumentDownloadInfo,
+  DocumentRecord,
+  DocumentVersion,
+  Encounter,
+  LabResult,
   ListAppointmentsParams,
+  ListDocumentsParams,
+  ListEncountersParams,
+  ListLabResultsParams,
   ListPatientsParams,
+  ListWebhookDeliveriesParams,
   LoginResponse,
   PaginatedResponse,
   Patient,
   PaymentIntent,
+  SubmitLabResultsInput,
+  UpdateDocumentInput,
+  UpdateEncounterInput,
+  UpdateWebhookInput,
+  Webhook,
+  WebhookDelivery,
 } from './types';
+import { HealthWatchersValidationError, isValidationErrorBody } from './errors';
 
 /**
  * Shape of a successful API response body. The API is not fully consistent:
@@ -74,6 +93,10 @@ export class HealthWatchersClient {
   readonly patients: PatientsResource;
   readonly appointments: AppointmentsResource;
   readonly payments: PaymentsResource;
+  readonly encounters: EncountersResource;
+  readonly labResults: LabResultsResource;
+  readonly documents: DocumentsResource;
+  readonly webhooks: WebhooksResource;
 
   constructor(options: HealthWatchersClientOptions) {
     this.accessToken = options.accessToken;
@@ -96,9 +119,35 @@ export class HealthWatchersClient {
       return config;
     });
 
+    // Turn a validation-error response (`code: 'VALIDATION_ERROR'`, see
+    // apps/api/src/middlewares/validate.middleware.ts) into a typed
+    // HealthWatchersValidationError carrying the field-level `details`
+    // array, instead of letting it surface as a generic AxiosError.
+    this.http.interceptors.response.use(
+      (response) => response,
+      (error: AxiosError) => {
+        const body = error.response?.data;
+        if (isValidationErrorBody(body)) {
+          return Promise.reject(
+            new HealthWatchersValidationError(
+              body.message,
+              body.details,
+              error.response!.status,
+              body.requestId
+            )
+          );
+        }
+        return Promise.reject(error);
+      }
+    );
+
     this.patients = new PatientsResource(this.http);
     this.appointments = new AppointmentsResource(this.http);
     this.payments = new PaymentsResource(this.http);
+    this.encounters = new EncountersResource(this.http);
+    this.labResults = new LabResultsResource(this.http);
+    this.documents = new DocumentsResource(this.http);
+    this.webhooks = new WebhooksResource(this.http);
   }
 
   /** Returns the JWT access token currently in use, if any. */
@@ -205,6 +254,185 @@ class PaymentsResource {
       { txHash }
     );
     return unwrapResponse<PaymentIntent>(res.data);
+  }
+}
+
+export class EncountersResource {
+  constructor(private readonly http: AxiosInstance) {}
+
+  async create(data: CreateEncounterInput): Promise<Encounter> {
+    const res = await this.http.post<ApiSuccess<Encounter>>('/encounters', data);
+    return unwrapResponse<Encounter>(res.data);
+  }
+
+  async list(params?: ListEncountersParams): Promise<PaginatedResponse<Encounter>> {
+    const res = await this.http.get<PaginatedResponse<Encounter>>('/encounters', { params });
+    return res.data;
+  }
+
+  async get(id: string): Promise<Encounter> {
+    const res = await this.http.get<ApiSuccess<Encounter>>(
+      `/encounters/${encodeURIComponent(id)}`
+    );
+    return unwrapResponse<Encounter>(res.data);
+  }
+
+  async listByPatient(patientId: string): Promise<Encounter[]> {
+    const res = await this.http.get<ApiSuccess<Encounter[]>>(
+      `/encounters/patient/${encodeURIComponent(patientId)}`
+    );
+    return unwrapResponse<Encounter[]>(res.data);
+  }
+
+  async update(id: string, data: UpdateEncounterInput): Promise<Encounter> {
+    const res = await this.http.patch<ApiSuccess<Encounter>>(
+      `/encounters/${encodeURIComponent(id)}`,
+      data
+    );
+    return unwrapResponse<Encounter>(res.data);
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.http.delete(`/encounters/${encodeURIComponent(id)}`);
+  }
+}
+
+export class LabResultsResource {
+  constructor(private readonly http: AxiosInstance) {}
+
+  async create(data: CreateLabResultInput): Promise<LabResult> {
+    const res = await this.http.post<ApiSuccess<LabResult>>('/lab-results', data);
+    return unwrapResponse<LabResult>(res.data);
+  }
+
+  async list(params?: ListLabResultsParams): Promise<PaginatedResponse<LabResult>> {
+    const res = await this.http.get<PaginatedResponse<LabResult>>('/lab-results', { params });
+    return res.data;
+  }
+
+  async listCritical(): Promise<LabResult[]> {
+    const res = await this.http.get<ApiSuccess<LabResult[]>>('/lab-results/critical');
+    return unwrapResponse<LabResult[]>(res.data);
+  }
+
+  async get(id: string): Promise<LabResult> {
+    const res = await this.http.get<ApiSuccess<LabResult>>(
+      `/lab-results/${encodeURIComponent(id)}`
+    );
+    return unwrapResponse<LabResult>(res.data);
+  }
+
+  async submitResults(id: string, data: SubmitLabResultsInput): Promise<LabResult> {
+    const res = await this.http.put<ApiSuccess<LabResult>>(
+      `/lab-results/${encodeURIComponent(id)}/results`,
+      data
+    );
+    return unwrapResponse<LabResult>(res.data);
+  }
+
+  async acknowledge(id: string, notes?: string): Promise<LabResult> {
+    const res = await this.http.post<ApiSuccess<LabResult>>(
+      `/lab-results/${encodeURIComponent(id)}/acknowledge`,
+      notes !== undefined ? { notes } : {}
+    );
+    return unwrapResponse<LabResult>(res.data);
+  }
+
+  async review(id: string, notes?: string): Promise<LabResult> {
+    const res = await this.http.post<ApiSuccess<LabResult>>(
+      `/lab-results/${encodeURIComponent(id)}/review`,
+      notes !== undefined ? { notes } : {}
+    );
+    return unwrapResponse<LabResult>(res.data);
+  }
+}
+
+export class DocumentsResource {
+  constructor(private readonly http: AxiosInstance) {}
+
+  async list(params?: ListDocumentsParams): Promise<PaginatedResponse<DocumentRecord>> {
+    const res = await this.http.get<PaginatedResponse<DocumentRecord>>('/documents', { params });
+    return res.data;
+  }
+
+  async get(id: string): Promise<DocumentRecord> {
+    const res = await this.http.get<ApiSuccess<DocumentRecord>>(
+      `/documents/${encodeURIComponent(id)}`
+    );
+    return unwrapResponse<DocumentRecord>(res.data);
+  }
+
+  async getDownloadInfo(id: string): Promise<DocumentDownloadInfo> {
+    const res = await this.http.get<ApiSuccess<DocumentDownloadInfo>>(
+      `/documents/${encodeURIComponent(id)}/download`
+    );
+    return unwrapResponse<DocumentDownloadInfo>(res.data);
+  }
+
+  async listVersions(id: string): Promise<DocumentVersion[]> {
+    const res = await this.http.get<ApiSuccess<DocumentVersion[]>>(
+      `/documents/${encodeURIComponent(id)}/versions`
+    );
+    return unwrapResponse<DocumentVersion[]>(res.data);
+  }
+
+  async update(id: string, data: UpdateDocumentInput): Promise<DocumentRecord> {
+    const res = await this.http.patch<ApiSuccess<DocumentRecord>>(
+      `/documents/${encodeURIComponent(id)}`,
+      data
+    );
+    return unwrapResponse<DocumentRecord>(res.data);
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.http.delete(`/documents/${encodeURIComponent(id)}`);
+  }
+}
+
+export class WebhooksResource {
+  constructor(private readonly http: AxiosInstance) {}
+
+  async create(data: CreateWebhookInput): Promise<Webhook> {
+    const res = await this.http.post<ApiSuccess<Webhook>>('/webhooks', data);
+    return unwrapResponse<Webhook>(res.data);
+  }
+
+  async list(): Promise<Webhook[]> {
+    const res = await this.http.get<ApiSuccess<Webhook[]>>('/webhooks');
+    return unwrapResponse<Webhook[]>(res.data);
+  }
+
+  async listEvents(): Promise<string[]> {
+    const res = await this.http.get<ApiSuccess<string[]>>('/webhooks/events');
+    return unwrapResponse<string[]>(res.data);
+  }
+
+  async get(id: string): Promise<Webhook> {
+    const res = await this.http.get<ApiSuccess<Webhook>>(`/webhooks/${encodeURIComponent(id)}`);
+    return unwrapResponse<Webhook>(res.data);
+  }
+
+  async update(id: string, data: UpdateWebhookInput): Promise<Webhook> {
+    const res = await this.http.patch<ApiSuccess<Webhook>>(
+      `/webhooks/${encodeURIComponent(id)}`,
+      data
+    );
+    return unwrapResponse<Webhook>(res.data);
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.http.delete(`/webhooks/${encodeURIComponent(id)}`);
+  }
+
+  async listDeliveries(
+    id: string,
+    params?: ListWebhookDeliveriesParams
+  ): Promise<PaginatedResponse<WebhookDelivery>> {
+    const res = await this.http.get<PaginatedResponse<WebhookDelivery>>(
+      `/webhooks/${encodeURIComponent(id)}/deliveries`,
+      { params }
+    );
+    return res.data;
   }
 }
 

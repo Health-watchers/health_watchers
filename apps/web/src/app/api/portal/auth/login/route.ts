@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { API_URL } from '@/lib/api';
 import { clientContextHeaders } from '@/lib/clientContextHeaders';
+import { webConfig } from '@/lib/config';
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,7 +16,7 @@ export async function POST(request: NextRequest) {
     if (!res.ok) return NextResponse.json(data, { status: res.status });
 
     const response = NextResponse.json(data);
-    const isProd = process.env.NODE_ENV === 'production';
+    const isProd = webConfig.isProd();
 
     response.cookies.set('portalAccessToken', data.data.accessToken, {
       httpOnly: true,

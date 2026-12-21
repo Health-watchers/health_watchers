@@ -270,6 +270,19 @@ sbom-*.xml
 .act/
 
 # =============================================================================
+# Issues #1817-#1820 — additional exclusions
+# =============================================================================
+
+# Generated API client artifacts (source is packages/api-client/src/openapi.d.ts)
+packages/api-client/dist/
+
+# Expo / React Native build artifacts
+apps/mobile/.expo/
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/.metro-cache/
+
+# =============================================================================
 # Additional exclusions — issues #1061-#1064 (feature branch cleanup)
 # =============================================================================
 

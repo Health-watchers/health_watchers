@@ -18,6 +18,8 @@ import * as archiveCollection from '@api/migrations/20260727_add_archive_collect
 import * as dashboardIndexes from '@api/migrations/20260625_dashboard_compound_indexes';
 import * as auditTtl from '@api/migrations/20260425_audit_logs_ttl';
 import * as emergencyContacts from '@api/migrations/20260425_add_emergency_contacts';
+import * as addSurveys from '@api/migrations/20260425_add_surveys';
+import * as portalMfa from '@api/migrations/20260527_add_portal_mfa';
 
 let mongod: MongoMemoryServer;
 let client: MongoClient;
@@ -138,6 +140,45 @@ describe('Migration: 20260425_add_emergency_contacts', () => {
   it('down() runs without error after up()', async () => {
     await emergencyContacts.up(db);
     await expect(emergencyContacts.down(db)).resolves.not.toThrow();
+  });
+});
+
+// ── Surveys (#2093 — down() must also revert the up() backfill) ───────────────
+describe('Migration: 20260425_add_surveys', () => {
+  it('down() removes both the indexes and the backfilled fields from up()', async () => {
+    await db.collection('surveys').insertOne({ clinicId: 'c1', createdAt: new Date() });
+
+    await addSurveys.up(db);
+    const afterUp = await db.collection('surveys').findOne({ clinicId: 'c1' });
+    expect(afterUp).toMatchObject({ questions: [], responses: [] });
+    expect(afterUp!.assignedAt).toBeDefined();
+
+    await addSurveys.down(db);
+    const afterDown = await db.collection('surveys').findOne({ clinicId: 'c1' });
+    expect(afterDown).not.toHaveProperty('assignedAt');
+    expect(afterDown).not.toHaveProperty('questions');
+    expect(afterDown).not.toHaveProperty('responses');
+
+    const indexes = await db.collection('surveys').indexInformation().catch(() => ({}));
+    expect(Object.keys(indexes)).not.toContain('token_1');
+  });
+
+  it('is idempotent — up() twice does not throw', async () => {
+    await addSurveys.up(db);
+    await expect(addSurveys.up(db)).resolves.not.toThrow();
+  });
+});
+
+// ── Portal MFA (#2093 — up()'s lookup index was never dropped by down()) ──────
+describe('Migration: 20260527_add_portal_mfa', () => {
+  it('down() drops the email_1_role_1 index created by up()', async () => {
+    await portalMfa.up(db);
+    const afterUp = await db.collection('users').indexInformation().catch(() => ({}));
+    expect(Object.keys(afterUp)).toContain('email_1_role_1');
+
+    await portalMfa.down(db);
+    const afterDown = await db.collection('users').indexInformation().catch(() => ({}));
+    expect(Object.keys(afterDown)).not.toContain('email_1_role_1');
   });
 });
 

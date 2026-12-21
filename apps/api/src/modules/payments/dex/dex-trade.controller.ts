@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { validateTradeRequest } from './dex-trade.service';
 
+import { env } from '@api/config/env';
 /**
  * Feature flag for DEX trading.
  *
@@ -13,7 +14,7 @@ import { validateTradeRequest } from './dex-trade.service';
  * When disabled, the DEX trade routes respond with `501 Not Implemented`.
  */
 function isDexTradingEnabled(): boolean {
-  return process.env.DEX_TRADING_ENABLED === 'true';
+  return env.DEX_TRADING_ENABLED === 'true';
 }
 
 const NOT_IMPLEMENTED_MESSAGE =

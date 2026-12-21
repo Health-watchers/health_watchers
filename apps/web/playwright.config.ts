@@ -14,8 +14,8 @@ export default defineConfig({
   ],
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000',
-    trace: 'on-first-retry',
-    video: 'on-first-retry',
+    trace: 'retain-on-failure',
+    video: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   projects: [
@@ -25,6 +25,20 @@ export default defineConfig({
       // Excludes payment spec so it runs in the dedicated project below
       testIgnore: ['**/payment-flow.spec.ts'],
     },
+    ...(process.env.PLAYWRIGHT_ALL_BROWSERS === 'true'
+      ? [
+          {
+            name: 'firefox',
+            use: { ...devices['Desktop Firefox'] },
+            testIgnore: ['**/payment-flow.spec.ts'],
+          },
+          {
+            name: 'webkit',
+            use: { ...devices['Desktop Safari'] },
+            testIgnore: ['**/payment-flow.spec.ts'],
+          },
+        ]
+      : []),
     {
       name: 'payment-flow',
       use: {

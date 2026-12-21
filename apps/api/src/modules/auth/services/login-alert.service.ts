@@ -23,9 +23,10 @@ import { createNotification } from '../../notifications/notification.service';
 import { auditLog } from '../../audit/audit.service';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 export const LOGIN_ALERT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-const APP_BASE_URL = () => process.env.APP_BASE_URL || 'http://localhost:3000';
+const APP_BASE_URL = () => env.APP_BASE_URL || 'http://localhost:3000';
 
 // ── Device fingerprinting ────────────────────────────────────────────────────
 
@@ -71,7 +72,7 @@ let geoReader: Promise<Reader<CountryResponse> | null> | null = null;
 
 function getGeoReader(): Promise<Reader<CountryResponse> | null> {
   if (!geoReader) {
-    const dbPath = process.env.GEOIP_COUNTRY_DB_PATH;
+    const dbPath = env.GEOIP_COUNTRY_DB_PATH;
     geoReader = dbPath
       ? maxmind.open<CountryResponse>(dbPath).catch((err) => {
           logger.warn({ err, dbPath }, 'GeoLite2 database unavailable — country alerts disabled');

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { csrfHeader } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 
@@ -34,7 +35,7 @@ export default function PortalSecuritySettings() {
   const fetchMFAStatus = async () => {
     try {
       const response = await fetch('/api/v1/portal/auth/mfa/status', {
-        headers: { Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}` },
+        credentials: 'include',
       });
       if (response.ok) {
         const data = await response.json();
@@ -57,9 +58,10 @@ export default function PortalSecuritySettings() {
 
       const response = await fetch('/api/v1/portal/auth/mfa/setup', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}`,
+          ...csrfHeader(),
         },
         body: JSON.stringify(payload),
       });
@@ -131,9 +133,10 @@ export default function PortalSecuritySettings() {
     try {
       const response = await fetch('/api/v1/portal/auth/mfa/disable', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}`,
+          ...csrfHeader(),
         },
         body: JSON.stringify({ code: disableCode }),
       });

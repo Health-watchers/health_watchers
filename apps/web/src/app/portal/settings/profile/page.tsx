@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useTransition } from 'react';
+import { csrfHeader } from '@/lib/api';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Input, Textarea, Toast, PageWrapper } from '@/components/ui';
@@ -43,7 +44,7 @@ export default function ProfileSettingsPage() {
   const fetchProfile = async () => {
     try {
       const response = await fetch('/api/v1/profile', {
-        headers: { Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}` },
+        credentials: 'include',
       });
       if (response.ok) {
         const data = await response.json();
@@ -83,9 +84,10 @@ export default function ProfileSettingsPage() {
     try {
       const response = await fetch('/api/v1/profile', {
         method: 'PUT',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('portalAccessToken')}`,
+          ...csrfHeader(),
         },
         body: JSON.stringify(formData),
       });

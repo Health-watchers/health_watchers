@@ -55,6 +55,10 @@ public class HealthWatchersClient {
   private final PatientsClient patients;
   private final AppointmentsClient appointments;
   private final PaymentsClient payments;
+  private final EncountersClient encounters;
+  private final LabResultsClient labResults;
+  private final DocumentsClient documents;
+  private final WebhooksClient webhooks;
 
   private enum AuthMode {
     JWT,
@@ -85,6 +89,10 @@ public class HealthWatchersClient {
     this.patients = new PatientsClient(this);
     this.appointments = new AppointmentsClient(this);
     this.payments = new PaymentsClient(this);
+    this.encounters = new EncountersClient(this);
+    this.labResults = new LabResultsClient(this);
+    this.documents = new DocumentsClient(this);
+    this.webhooks = new WebhooksClient(this);
   }
 
   /**
@@ -108,6 +116,13 @@ public class HealthWatchersClient {
         .connectTimeout(Duration.ofSeconds(10))
         .readTimeout(Duration.ofSeconds(30))
         .writeTimeout(Duration.ofSeconds(30))
+        // readTimeout only bounds the gap between individual socket reads, not the call as a
+        // whole: a server that trickles a few bytes every 20 seconds (e.g. a large paginated
+        // response written slowly, or any held-open connection) never trips it, since each read
+        // resets the clock. callTimeout bounds the entire call — connect + write + read
+        // combined — closing that gap for every request issued through execute()/executePaged(),
+        // including list/pagination endpoints, without weakening the per-phase timeouts above.
+        .callTimeout(Duration.ofSeconds(60))
         .build();
   }
 
@@ -181,6 +196,22 @@ public class HealthWatchersClient {
 
   public PaymentsClient payments() {
     return payments;
+  }
+
+  public EncountersClient encounters() {
+    return encounters;
+  }
+
+  public LabResultsClient labResults() {
+    return labResults;
+  }
+
+  public DocumentsClient documents() {
+    return documents;
+  }
+
+  public WebhooksClient webhooks() {
+    return webhooks;
   }
 
   // ── Internal request/response plumbing shared by the resource clients ──────────────────

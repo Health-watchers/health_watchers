@@ -1,3 +1,4 @@
+import { env } from '@api/config/env';
 // SSRF protection for outbound HTTP requests (issue #1668).
 //
 // `isBlockedHost` / `validateWebhookUrl` are the original blocklist helpers and
@@ -37,7 +38,7 @@ export function validateWebhookUrl(url: string): { valid: boolean; reason?: stri
     return { valid: false, reason: 'Invalid URL' };
   }
 
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = env.NODE_ENV === 'production';
   if (isProd && parsed.protocol !== 'https:') {
     return { valid: false, reason: 'Only HTTPS URLs are allowed' };
   }

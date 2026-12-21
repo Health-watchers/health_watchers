@@ -1,3 +1,5 @@
+import { webConfig } from './config';
+
 /**
  * Code Splitting and Route-based Optimization Configuration
  * Issue #1079 — Optimise frontend code splitting for faster initial loads.
@@ -143,7 +145,7 @@ export interface BundleMetrics {
  * production.
  */
 export const reportBundleMetrics = (metrics: BundleMetrics): void => {
-  if (process.env.NODE_ENV === 'development') {
+  if (webConfig.isDev()) {
     // eslint-disable-next-line no-console
     console.log('[Bundle Metrics]', {
       route: metrics.routeName,

@@ -130,15 +130,43 @@ router.get(
   '/',
   validateRequest({ query: patientQuerySchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const rawCursor =
+      typeof req.query.cursor === 'string' && req.query.cursor.trim().length > 0
+        ? req.query.cursor.trim()
+        : undefined;
+    const hasExplicitOffset = req.query.page !== undefined || req.query.offset !== undefined;
+
+    if (rawCursor && hasExplicitOffset) {
+      return res.status(400).json({
+        error: 'ValidationError',
+        message: 'Cannot combine cursor with page or offset pagination parameters',
+      });
+    }
+
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
-    const filter: Record<string, any> = { isActive: true };
+    const activeParam = req.query.active;
+    const isActive =
+      typeof activeParam === 'boolean'
+        ? activeParam
+        : activeParam === undefined
+          ? true
+          : activeParam !== 'false';
+
+    const filter: Record<string, any> = { isActive };
     // Only SUPER_ADMIN may cross clinic boundaries; everyone else is scoped to their own clinic
     // regardless of what the query param says (cross-clinic PHI access — see PENTEST_FINDINGS FIND-004).
     filter.clinicId =
       req.user!.role === 'SUPER_ADMIN' && req.query.clinicId
         ? req.query.clinicId
         : req.user!.clinicId;
+
+    if (typeof req.query.sex === 'string' && req.query.sex) {
+      filter.sex = req.query.sex;
+    }
+    if (typeof req.query.riskLevel === 'string' && req.query.riskLevel) {
+      filter.riskLevel = req.query.riskLevel;
+    }
 
     // #1604 — Full-text search path: when `q` is present, use the text index and rank by score.
     const q = String(req.query.q ?? '')
@@ -158,13 +186,6 @@ router.get(
       } catch (err) {
         return handlePatientSearchError(req, res, err);
       }
-    }
-
-    // #1069 — Cache patient list by clinicId + page + limit (TTL: 60 s)
-    const cacheKey = `patients:list:${filter.clinicId}:page=${page}:limit=${limit}`;
-    const cached = await cache.get<{ data: unknown[]; pagination: unknown }>(cacheKey);
-    if (cached !== null) {
-      return res.json({ status: 'success', ...cached });
     }
 
     // #1069 — Selective field projection: only the fields needed for the list view
@@ -220,6 +241,19 @@ router.get(
   '/search',
   validateRequest({ query: patientSearchQuerySchema }),
   asyncHandler(async (req: Request, res: Response) => {
+    const rawCursor =
+      typeof req.query.cursor === 'string' && req.query.cursor.trim().length > 0
+        ? req.query.cursor.trim()
+        : undefined;
+    const hasExplicitOffset = req.query.page !== undefined || req.query.offset !== undefined;
+
+    if (rawCursor && hasExplicitOffset) {
+      return res.status(400).json({
+        error: 'ValidationError',
+        message: 'Cannot combine cursor with page or offset pagination parameters',
+      });
+    }
+
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
 
@@ -232,10 +266,16 @@ router.get(
 
     // Active filter — default true
     const activeParam = req.query.active;
-    filter.isActive = activeParam === undefined ? true : activeParam !== 'false';
+    filter.isActive =
+      typeof activeParam === 'boolean'
+        ? activeParam
+        : activeParam === undefined
+          ? true
+          : activeParam !== 'false';
 
-    // Sex filter
+    // Sex and riskLevel filters
     if (req.query.sex) filter.sex = req.query.sex;
+    if (req.query.riskLevel) filter.riskLevel = req.query.riskLevel;
 
     // Age range → date-of-birth range
     const now = new Date();
@@ -281,10 +321,27 @@ router.get(
       return handlePatientSearchError(req, res, err);
     }
 
+    // No query & no cursor — return paginated list sorted deterministically by lastName, _id
+    const result = await paginate(PatientModel, filter, page, limit, { ...LAST_NAME_ASC });
+    const paginationMeta = ((result as any).meta ?? result.pagination ?? {}) as Record<string, any>;
+    const total = Number(paginationMeta.total ?? 0);
+    const totalPages = Math.ceil(total / limit);
+    const hasNext = page < totalPages;
+    const last = result.data[result.data.length - 1] as
+      | { _id?: unknown; lastName?: string }
+      | undefined;
+    const nextCursor =
+      hasNext && last?._id
+        ? encodePatientSearchCursor({
+            lastName: String(last.lastName ?? ''),
+            id: String(last._id),
+          })
+        : null;
+
     return res.json({
       status: 'success',
-      data: data.map(toPatientResponse),
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      data: result.data.map(toPatientResponse),
+      meta: { total, page, limit, totalPages, hasNext, hasMore: hasNext, nextCursor },
     });
   })
 );
