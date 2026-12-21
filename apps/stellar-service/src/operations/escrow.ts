@@ -15,6 +15,15 @@ export {
   type EscrowPaymentStateUpdate,
 } from './escrow-events.js';
 
+export {
+  compareEscrowEventOrder,
+  isStaleEscrowEvent,
+  isDuplicateEscrowEvent,
+  validateEscrowEventPayload,
+  type EscrowEventOrderKey,
+  type EscrowEventPayload,
+} from './escrow-event-ordering.js';
+
 export interface EscrowParams {
   sourceAccount: StellarSdk.Account;
   amount: string;
