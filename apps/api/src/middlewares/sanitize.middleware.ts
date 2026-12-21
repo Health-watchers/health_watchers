@@ -22,6 +22,7 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
+import { setRequestQuery } from './mongo-sanitize.middleware';
 
 // ── Characters to strip ───────────────────────────────────────────────────────
 
@@ -112,7 +113,7 @@ export function sanitizeInput(req: Request, _res: Response, next: NextFunction):
   }
 
   if (req.query && typeof req.query === 'object') {
-    req.query = sanitizeValue(req.query) as typeof req.query;
+    setRequestQuery(req, sanitizeValue(req.query) as Record<string, unknown>);
   }
 
   if (req.params && typeof req.params === 'object') {

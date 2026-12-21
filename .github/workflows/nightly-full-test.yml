@@ -4,6 +4,9 @@ on:
   schedule:
     # Run every night at 2 AM UTC
     - cron: '0 2 * * *'
+  push:
+    branches:
+      - 'release/**'
   workflow_dispatch:  # Allow manual trigger
 
 env:
@@ -147,3 +150,48 @@ jobs:
           name: security-headers-test-results
           path: apps/web/playwright-report/
           retention-days: 30
+
+  stellar-testnet-integration:
+    name: Stellar Testnet Integration Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Stellar testnet integration suite
+        id: stellar-testnet
+        run: npm run test:testnet --workspace=stellar-service
+        env:
+          NODE_ENV: test
+          STELLAR_NETWORK: testnet
+          STELLAR_DRY_RUN: 'false'
+
+      - name: Publish Stellar testnet summary
+        if: always()
+        run: |
+          echo "## 🌟 Stellar Testnet Integration Suite" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Branch / Ref:** ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Outcome:** ${{ steps.stellar-testnet.outcome }}" >> $GITHUB_STEP_SUMMARY
+
+      - name: Notify on Stellar testnet failure
+        if: failure()
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          payload: |
+            {
+              "text": "❌ *Stellar Testnet Integration Suite FAILED* on `${{ github.ref_name }}`\n<https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Run>"
+            }
+        continue-on-error: true

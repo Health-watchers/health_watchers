@@ -254,6 +254,17 @@ export class AuthService {
     throw new Error('Biometric authentication failed');
   }
 
+  async verifyMfa(
+    code: string,
+    tempToken: string
+  ): Promise<{ accessToken: string; refreshToken: string }> {
+    const response = await this.api.post('/auth/mfa/verify', { code, tempToken });
+    const { accessToken, refreshToken } = response.data.data;
+    await SecureStore.setItemAsync('accessToken', accessToken);
+    await SecureStore.setItemAsync('refreshToken', refreshToken);
+    return { accessToken, refreshToken };
+  }
+
   async logout(): Promise<void> {
     await SecureStore.deleteItemAsync('accessToken');
     await SecureStore.deleteItemAsync('refreshToken');

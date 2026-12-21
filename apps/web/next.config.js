@@ -68,12 +68,18 @@ class BundleSizeBudgetPlugin {
   }
 }
 
+const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction && !process.env.NEXT_PUBLIC_API_URL) {
+  throw new Error(
+    'NEXT_PUBLIC_API_URL is required in production builds. ' +
+      'Set NEXT_PUBLIC_API_URL to the Health Watchers API base URL.'
+  );
+}
 const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 // Only use the CDN when NEXT_PUBLIC_CDN_URL is explicitly set; otherwise assets are
 // served from the app origin. Next.js content-hashes every file under `/_next/static/`
 // (e.g. `/_next/static/chunks/main-<hash>.js`), so those URLs are safe to cache forever.
 const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || '';
-const isProduction = process.env.NODE_ENV === 'production';
 
 const cdnImageSources = cdnUrl ? `${cdnUrl} ` : '';
 // CDN origin (if any) must be allowed for scripts, styles and fonts when assets are

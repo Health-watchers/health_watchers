@@ -10,6 +10,7 @@ import { Router, Request, Response } from 'express';
 import { authenticate } from '@api/middlewares/auth.middleware';
 import { requirePermission } from '@api/middlewares/rbac.middleware';
 
+import { env } from '@api/config/env';
 const router = Router();
 
 /**
@@ -30,29 +31,29 @@ interface CdnProviderStatus {
  * provider.  No credentials are exposed — only whether they are set.
  */
 function getCdnProviderStatuses(): CdnProviderStatus[] {
-  const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || null;
-  const activeProvider = (process.env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'custom';
+  const cdnUrl = env.NEXT_PUBLIC_CDN_URL || null;
+  const activeProvider = (env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'custom';
 
   return CDN_PROVIDERS.map((provider) => {
     switch (provider) {
       case 'cloudflare':
         return {
           provider,
-          configured: !!(process.env.CLOUDFLARE_ZONE_ID && process.env.CLOUDFLARE_API_KEY),
+          configured: !!(env.CLOUDFLARE_ZONE_ID && env.CLOUDFLARE_API_KEY),
           url: activeProvider === 'cloudflare' ? cdnUrl : null,
           region: null,
         };
       case 'cloudfront':
         return {
           provider,
-          configured: !!(process.env.CLOUDFRONT_DISTRIBUTION_ID && process.env.AWS_ACCESS_KEY_ID),
+          configured: !!(env.CLOUDFRONT_DISTRIBUTION_ID && env.AWS_ACCESS_KEY_ID),
           url: activeProvider === 'cloudfront' ? cdnUrl : null,
-          region: process.env.AWS_REGION || null,
+          region: env.AWS_REGION || null,
         };
       case 'fastly':
         return {
           provider,
-          configured: !!(process.env.FASTLY_SERVICE_ID && process.env.FASTLY_API_KEY),
+          configured: !!(env.FASTLY_SERVICE_ID && env.FASTLY_API_KEY),
           url: activeProvider === 'fastly' ? cdnUrl : null,
           region: null,
         };
@@ -74,9 +75,9 @@ function getCdnProviderStatuses(): CdnProviderStatus[] {
 router.get('/health', authenticate, requirePermission('cdn:read'), (_req: Request, res: Response) => {
   try {
     const statuses = getCdnProviderStatuses();
-    const activeProvider = (process.env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'custom';
-    const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || null;
-    const monitoringEnabled = process.env.ENABLE_CDN_MONITORING === 'true';
+    const activeProvider = (env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'custom';
+    const cdnUrl = env.NEXT_PUBLIC_CDN_URL || null;
+    const monitoringEnabled = env.ENABLE_CDN_MONITORING === 'true';
 
     const configured = statuses.some((s) => s.configured);
 
@@ -89,8 +90,8 @@ router.get('/health', authenticate, requirePermission('cdn:read'), (_req: Reques
         configured,
         providers: statuses,
         cacheConfig: {
-          maxAge: parseInt(process.env.CDN_CACHE_MAX_AGE || '31536000', 10),
-          staleWhileRevalidate: parseInt(process.env.CDN_STALE_WHILE_REVALIDATE || '86400', 10),
+          maxAge: parseInt(env.CDN_CACHE_MAX_AGE || '31536000', 10),
+          staleWhileRevalidate: parseInt(env.CDN_STALE_WHILE_REVALIDATE || '86400', 10),
         },
       },
       timestamp: new Date().toISOString(),
@@ -106,34 +107,34 @@ router.get('/health', authenticate, requirePermission('cdn:read'), (_req: Reques
  * Returns the active CDN provider configuration (non-sensitive fields only).
  */
 router.get('/config', authenticate, requirePermission('cdn:read'), (_req: Request, res: Response) => {
-  const activeProvider = (process.env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'custom';
-  const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || null;
+  const activeProvider = (env.NEXT_PUBLIC_CDN_PROVIDER as CdnProvider) || 'custom';
+  const cdnUrl = env.NEXT_PUBLIC_CDN_URL || null;
 
   const config: Record<string, unknown> = {
     provider: activeProvider,
     cdnUrl,
-    appVersion: process.env.NEXT_PUBLIC_APP_VERSION || '1.0.0',
-    cacheMaxAge: parseInt(process.env.CDN_CACHE_MAX_AGE || '31536000', 10),
-    staleWhileRevalidate: parseInt(process.env.CDN_STALE_WHILE_REVALIDATE || '86400', 10),
-    monitoringEnabled: process.env.ENABLE_CDN_MONITORING === 'true',
-    monitoringIntervalSeconds: parseInt(process.env.CDN_MONITORING_INTERVAL || '3600', 10),
+    appVersion: env.NEXT_PUBLIC_APP_VERSION || '1.0.0',
+    cacheMaxAge: parseInt(env.CDN_CACHE_MAX_AGE || '31536000', 10),
+    staleWhileRevalidate: parseInt(env.CDN_STALE_WHILE_REVALIDATE || '86400', 10),
+    monitoringEnabled: env.ENABLE_CDN_MONITORING === 'true',
+    monitoringIntervalSeconds: parseInt(env.CDN_MONITORING_INTERVAL || '3600', 10),
   };
 
   // Provider-specific (non-sensitive) fields
   if (activeProvider === 'cloudfront') {
-    config.distributionId = process.env.CLOUDFRONT_DISTRIBUTION_ID
+    config.distributionId = env.CLOUDFRONT_DISTRIBUTION_ID
       ? '***configured***'
       : 'not-configured';
-    config.awsRegion = process.env.AWS_REGION || 'us-east-1';
+    config.awsRegion = env.AWS_REGION || 'us-east-1';
   }
 
   if (activeProvider === 'cloudflare') {
-    config.zoneId = process.env.CLOUDFLARE_ZONE_ID ? '***configured***' : 'not-configured';
-    config.accountId = process.env.CLOUDFLARE_ACCOUNT_ID ? '***configured***' : 'not-configured';
+    config.zoneId = env.CLOUDFLARE_ZONE_ID ? '***configured***' : 'not-configured';
+    config.accountId = env.CLOUDFLARE_ACCOUNT_ID ? '***configured***' : 'not-configured';
   }
 
   if (activeProvider === 'fastly') {
-    config.serviceId = process.env.FASTLY_SERVICE_ID ? '***configured***' : 'not-configured';
+    config.serviceId = env.FASTLY_SERVICE_ID ? '***configured***' : 'not-configured';
   }
 
   res.json({
@@ -152,7 +153,7 @@ router.post(
   authenticate,
   requirePermission('cdn:write'),
   async (req: Request, res: Response) => {
-    const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
+    const cdnUrl = env.NEXT_PUBLIC_CDN_URL;
     if (!cdnUrl) {
       return res.status(503).json({
         success: false,

@@ -39,6 +39,10 @@ Document storage: upload, versioning, download and preview, full-text search and
 | `GET` | `/api/v1/documents/:id/preview` | Authenticated |
 | `POST` | `/api/v1/documents/:id/reindex` | Authenticated |
 
+## Idempotency
+
+Clinical document version uploads accept an idempotency request key (for example via the `Idempotency-Key` header or the request body's `requestKey` field). Repeated uploads with the same key return the original document version instead of creating a new one. Concurrent duplicates are resolved by a unique constraint on the request key, so only one version is persisted. Requests with a missing or malformed key are rejected consistently with a validation error.
+
 ## Roles
 
 Roles referenced by this module: `CLINIC_ADMIN`, `SUPER_ADMIN`.

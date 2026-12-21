@@ -113,9 +113,8 @@ import { MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 
 :::caution
 Icons are wrapped in `pointer-events-none` when used as left icons. If the
-right icon needs to be clickable (e.g., a clear button), use
-[`SearchInput`](./search-input) instead, which has a built-in clear button
-with the correct `aria-label`.
+right icon needs to be clickable (e.g., a clear button), use `SearchInput`
+instead, which has a built-in clear button with the correct `aria-label`.
 :::
 
 ---
@@ -169,8 +168,8 @@ pattern:
 
 | Component | When to use |
 |-----------|------------|
-| [`Textarea`](./textarea) | Multi-line text input |
-| [`SearchInput`](./search-input) | Search with built-in clear button |
-| [`PasswordInput`](./password-input) | Password with show/hide toggle |
-| [`Select`](./select) | Dropdown selection |
-| [`OtpInput`](./otp-input) | One-time password / 6-digit code |
+| `Textarea` | Multi-line text input |
+| `SearchInput` | Search with built-in clear button |
+| `PasswordInput` | Password with show/hide toggle |
+| `Select` | Dropdown selection |
+| `OtpInput` | One-time password / 6-digit code |

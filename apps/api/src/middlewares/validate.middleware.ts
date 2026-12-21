@@ -3,6 +3,7 @@ import type { RequestHandler } from 'express';
 import { ZodError, ZodSchema } from 'zod';
 import { ApiErrorCode } from '@health-watchers/types';
 import logger from '../utils/logger';
+import { setRequestQuery } from './mongo-sanitize.middleware';
 
 interface ValidateOptions {
   body?: ZodSchema;
@@ -69,7 +70,12 @@ export function validateRequest(schemas: ValidateOptions): RequestHandler {
 
     if (!validatePart('body', req.body, (data) => (req.body = data))) return;
     if (!validatePart('params', req.params, (data) => Object.assign(req.params, data))) return;
-    if (!validatePart('query', req.query, (data) => Object.assign(req.query, data))) return;
+    if (
+      !validatePart('query', req.query, (data) =>
+        setRequestQuery(req, { ...req.query, ...(data as Record<string, unknown>) })
+      )
+    )
+      return;
 
     return next();
   };

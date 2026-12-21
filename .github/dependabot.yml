@@ -302,3 +302,50 @@ updates:
       - dependency-name: 'step-security/*'
       - dependency-name: 'ossf/scorecard-action'
       - dependency-name: 'aquasecurity/*'
+
+  # Dockerfiles (base images and service containers)
+  - package-ecosystem: 'docker'
+    directories:
+      - '/'
+      - '/docker/base'
+      - '/apps/api'
+      - '/apps/web'
+      - '/apps/stellar-service'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '09:00'
+    open-pull-requests-limit: 5
+    labels:
+      - 'docker'
+      - 'dependencies'
+      - 'automated'
+    groups:
+      docker-minor-patch:
+        update-types:
+          - 'minor'
+          - 'patch'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+
+  # Docker Compose images (local dev and monitoring third-party services)
+  - package-ecosystem: 'docker-compose'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '09:00'
+    open-pull-requests-limit: 5
+    labels:
+      - 'docker'
+      - 'dependencies'
+      - 'automated'
+    groups:
+      docker-compose-minor-patch:
+        update-types:
+          - 'minor'
+          - 'patch'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']

@@ -1,0 +1,71 @@
+name: Documentation Build & Link Check
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'apps/docs/**'
+      - 'apps/api/src/modules/**'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/docs/**'
+      - 'apps/api/src/modules/**'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 20
+
+jobs:
+  build-docs:
+    name: Build & Link-Check Docs
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: apps/docs/package-lock.json
+
+      - name: Install documentation dependencies
+        working-directory: apps/docs
+        run: npm ci
+
+      - name: Typecheck documentation config
+        working-directory: apps/docs
+        run: npm run typecheck
+
+      - name: Verify strict broken-link enforcement
+        working-directory: apps/docs
+        run: |
+          node -e "
+            const fs = require('fs');
+            const cfg = fs.readFileSync('docusaurus.config.ts', 'utf8');
+            if (!/onBrokenLinks:\s*['\"]throw['\"]/.test(cfg)) {
+              console.error('docusaurus.config.ts must set onBrokenLinks: \"throw\"');
+              process.exit(1);
+            }
+          "
+
+      - name: Build Docusaurus site (with link and anchor checks)
+        working-directory: apps/docs
+        run: npm run build
+        env:
+          DOCUSAURUS_URL: https://health-watchers.github.io
+          DOCUSAURUS_BASE_URL: /
+
+      - name: Upload built documentation artifact
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: docs-build
+          path: apps/docs/build/
+          retention-days: 7

@@ -5,6 +5,11 @@ on:
     branches: [main, develop]
     paths:
       - 'apps/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.base.json'
+      - 'turbo.json'
       - 'Dockerfile*'
       - 'docker-compose*.yml'
       - '.dockerignore'
@@ -13,9 +18,15 @@ on:
     branches: [main, develop]
     paths:
       - 'apps/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.base.json'
+      - 'turbo.json'
       - 'Dockerfile*'
       - 'docker-compose*.yml'
       - '.dockerignore'
+      - '.github/workflows/docker-build.yml'
 
 env:
   REGISTRY: ghcr.io
@@ -34,6 +45,9 @@ jobs:
         include:
           - service: api
             dockerfile: apps/api/Dockerfile.prod
+            context: .
+          - service: web
+            dockerfile: apps/web/Dockerfile.prod
             context: .
           - service: stellar-service
             dockerfile: apps/stellar-service/Dockerfile.prod

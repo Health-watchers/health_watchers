@@ -2,11 +2,12 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 import { Keypair } from '@stellar/stellar-sdk';
 import { mongodbKeyDecryptionFailures } from '@api/services/metrics.service';
 
+import { env } from '@api/config/env';
 const ALGO = 'aes-256-gcm';
 const IV_LEN = 16;
 
 function getEncryptionKey() {
-  const hex = process.env.KEYPAIR_ENCRYPTION_KEY || '';
+  const hex = env.KEYPAIR_ENCRYPTION_KEY || '';
   if (hex.length !== 64) {
     throw new Error('KEYPAIR_ENCRYPTION_KEY must be a 64-char hex string (32 bytes)');
   }

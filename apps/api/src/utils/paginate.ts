@@ -126,7 +126,16 @@ export async function paginateCursor<T>(
     }
     const cursorId = new Types.ObjectId(decodedCursor);
     const direction = (sort._id ?? -1) === -1 ? '$lt' : '$gt';
-    (baseQuery as Record<string, unknown>)._id = { [direction]: cursorId };
+    const cursorClause = { _id: { [direction]: cursorId } };
+    if ((baseQuery as Record<string, unknown>)._id !== undefined) {
+      const existing = { ...baseQuery };
+      for (const k of Object.keys(baseQuery)) {
+        delete (baseQuery as Record<string, unknown>)[k];
+      }
+      (baseQuery as Record<string, unknown>).$and = [existing, cursorClause];
+    } else {
+      (baseQuery as Record<string, unknown>)._id = cursorClause._id;
+    }
   }
   const data = (await model
     .find(baseQuery)

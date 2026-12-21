@@ -1,9 +1,10 @@
-import { isStaffAvailable } from './staff-availability.service';
+import { findStaffAvailability, isStaffAvailable } from './staff-availability.service';
 import { ScheduleModel } from './models/schedule.model';
 
 jest.mock('./models/schedule.model', () => ({
   ScheduleModel: {
     findOne: jest.fn(),
+    find: jest.fn(),
   },
 }));
 
@@ -32,6 +33,18 @@ describe('staff availability', () => {
     );
     expect(ScheduleModel.findOne).toHaveBeenLastCalledWith(
       expect.objectContaining({ recurringDay: 'MONDAY' })
+    );
+  });
+
+  it('ignores query.clinicId in findStaffAvailability and enforces callerClinicId', async () => {
+    const lean = jest.fn().mockResolvedValue([]);
+    const sort = jest.fn().mockReturnValue({ lean });
+    (ScheduleModel.find as jest.Mock).mockReturnValue({ sort });
+
+    await findStaffAvailability({ clinicId: 'other-clinic', userId: 'u1' } as never, 'caller-clinic');
+
+    expect(ScheduleModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({ clinicId: 'caller-clinic', userId: 'u1' })
     );
   });
 });

@@ -43,6 +43,15 @@ import { Types } from 'mongoose';
 
 export const providerSchedulingRoutes = Router();
 providerSchedulingRoutes.use(authenticate);
+providerSchedulingRoutes.use((req: Request, res: Response, next) => {
+  if (!req.user?.clinicId) {
+    return res.status(403).json({
+      error: 'Forbidden',
+      message: 'Authenticated clinic context is required.',
+    });
+  }
+  return next();
+});
 
 const MANAGER_ROLES = ['CLINIC_ADMIN', 'SUPER_ADMIN'] as const;
 const PROVIDER_ROLES = ['CLINIC_ADMIN', 'SUPER_ADMIN', 'DOCTOR', 'NURSE'] as const;
@@ -59,8 +68,25 @@ providerSchedulingRoutes.post(
   async (req: Request, res: Response) => {
     try {
       const { clinicId, userId } = req.user!;
+      const {
+        providerId,
+        timezone,
+        weeklyHours,
+        slotDurationMinutes,
+        bufferMinutes,
+        maxDailyAppointments,
+        overrides,
+        isActive,
+      } = req.body;
       const doc = await upsertAvailability({
-        ...req.body,
+        providerId,
+        timezone,
+        weeklyHours,
+        slotDurationMinutes,
+        bufferMinutes,
+        maxDailyAppointments,
+        overrides,
+        isActive,
         clinicId,
         updatedBy: userId,
       });
@@ -143,8 +169,13 @@ providerSchedulingRoutes.post(
   validateRequest({ body: createTemplateSchema }),
   async (req: Request, res: Response) => {
     try {
+      const { name, description, weeklyHours, slotDurationMinutes, bufferMinutes } = req.body;
       const doc = await ScheduleTemplateModel.create({
-        ...req.body,
+        name,
+        description,
+        weeklyHours,
+        slotDurationMinutes,
+        bufferMinutes,
         clinicId: new Types.ObjectId(req.user!.clinicId),
         createdBy: new Types.ObjectId(req.user!.userId),
       });
@@ -224,7 +255,11 @@ providerSchedulingRoutes.get(
   validateRequest({ params: idParamSchema }),
   async (req: Request, res: Response) => {
     const dateStr = (req.query.date as string) || new Date().toISOString();
-    const result = await providerOnRotationDate(req.params.id, new Date(dateStr));
+    const result = await providerOnRotationDate(
+      req.params.id,
+      req.user!.clinicId,
+      new Date(dateStr)
+    );
     if (!result) return fail(res, 404, 'NotFound', 'Rotation not found.');
     return res.json({ status: 'success', data: result });
   }

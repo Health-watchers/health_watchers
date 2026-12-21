@@ -34,6 +34,7 @@ import { sendSurveyAssignmentNotifications } from '@api/modules/surveys/survey-a
 import { sendTrialExpiryNotifications } from '@api/modules/subscriptions/subscription-trial-expiry-job';
 import { runCacheWarmupJob } from '@api/jobs/handlers/cache-warmup.job';
 
+import { env } from '@api/config/env';
 export const JOB_DEFINITIONS: JobDefinition[] = [
   {
     name: 'payment-expiration',
@@ -217,7 +218,7 @@ let registered = false;
 /** Register all jobs once, then start the scheduler for this process. */
 export async function startJobScheduler(): Promise<void> {
   // app.ts starts the server on import; keep test runs from connecting to Redis.
-  if (process.env.NODE_ENV === 'test' && process.env.JOBS_ENABLED !== 'true') return;
+  if (env.NODE_ENV === 'test' && env.JOBS_ENABLED !== 'true') return;
   if (!registered) {
     for (const def of JOB_DEFINITIONS) jobRegistry.register(def);
     registered = true;
