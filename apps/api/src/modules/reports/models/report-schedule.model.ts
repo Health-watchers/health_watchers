@@ -55,6 +55,23 @@ const reportScheduleSchema = new Schema<IReportSchedule>(
 
 reportScheduleSchema.index({ isActive: 1, nextRunAt: 1 });
 
+/**
+ * Stable, enumerable failure causes for a scheduled report run (#2099).
+ * Keep this list narrow and tied to real failure paths in
+ * `report-schedule-job.ts` / `query-builder.service.ts` — do not add a code
+ * "just in case" for a failure mode that isn't actually distinguished there.
+ */
+export enum ReportRunErrorCode {
+  /** The schedule's query/template definition is invalid (bad field, unknown source, etc). */
+  QUERY_VALIDATION_ERROR = 'QUERY_VALIDATION_ERROR',
+  /** `schedule.templateId` no longer resolves to a known report template. */
+  TEMPLATE_NOT_FOUND = 'TEMPLATE_NOT_FOUND',
+  /** The underlying aggregation exceeded `runQuery`'s `maxTimeMS` budget. */
+  QUERY_TIMEOUT = 'QUERY_TIMEOUT',
+  /** Any other unexpected failure (DB connectivity, driver error, etc). */
+  INTERNAL_ERROR = 'INTERNAL_ERROR',
+}
+
 export interface IReportRun {
   scheduleId: Types.ObjectId;
   clinicId: string;
@@ -63,6 +80,16 @@ export interface IReportRun {
   elapsedMs: number;
   window: { from: Date; to: Date };
   error?: string;
+  /** Stable problem code for `status: 'error'` runs — see {@link ReportRunErrorCode}. */
+  errorCode?: ReportRunErrorCode;
+  /**
+   * Correlates this specific failure with the matching `logger.error` entry
+   * for the same run. Generated with the same `randomUUID()` convention this
+   * codebase already uses for HTTP request/trace IDs (see
+   * `correlation.middleware.ts`) — this job runs outside any HTTP request
+   * context, so there's no existing request ID to reuse here.
+   */
+  traceId?: string;
   createdAt?: Date;
 }
 
@@ -78,6 +105,8 @@ const reportRunSchema = new Schema<IReportRun>(
       to: { type: Date, required: true },
     },
     error: { type: String },
+    errorCode: { type: String, enum: Object.values(ReportRunErrorCode) },
+    traceId: { type: String },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false }
 );

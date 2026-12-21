@@ -370,7 +370,7 @@ All paths are relative to `apps/api/src/`.
 
 **Troubleshooting**
 
-- *Report never arrives:* check `reportruns` for an `error` row. `Unknown template "<id>"` means the schedule points to a removed template.
+- *Report never arrives:* check `reportruns` for an `error` row. Each failed run carries a stable `errorCode` (`TEMPLATE_NOT_FOUND`, `QUERY_VALIDATION_ERROR`, `QUERY_TIMEOUT`, or `INTERNAL_ERROR`) and a `traceId` — grep the API logs for that `traceId` to find the matching `[report-schedule] run failed` entry with the full underlying error. `errorCode: TEMPLATE_NOT_FOUND` means the schedule points to a removed template; the run's `error` message names the missing template id.
 - *Backlog after downtime:* each overdue schedule runs once (not once per missed slot), up to 20 per minute.
 
 ### webhook-retry
