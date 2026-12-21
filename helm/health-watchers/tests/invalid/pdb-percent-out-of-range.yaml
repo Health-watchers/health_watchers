@@ -1,0 +1,4 @@
+# expect: web.pdb.minAvailable
+web:
+  pdb:
+    minAvailable: "150%"

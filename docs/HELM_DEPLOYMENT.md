@@ -270,6 +270,31 @@ helm upgrade health-watchers helm/health-watchers \
   --set stellarService.image.tag=v1.2.0
 ```
 
+### Values Schema Validation
+
+The chart ships `helm/health-watchers/values.schema.json` (JSON Schema draft-07). Helm enforces it
+automatically on `helm lint`, `helm template`, `helm install` and `helm upgrade`, so invalid values fail
+before anything reaches the cluster. It rejects:
+
+- unknown keys (top level and inside chart-owned blocks), so typos such as `hpa.minReplica` fail fast
+- wrong types and out-of-range numbers (`replicaCount` < 1, ports outside 1-65535, HPA targets > 100)
+- malformed Kubernetes quantities (`"256 MB"`), namespaces, hostnames and PDB budgets
+- non-string `env` values, unknown `NODE_ENV` / Stellar network values
+- unsafe combinations: `STELLAR_NETWORK: mainnet` without `MAINNET_CONFIRMED: "true"`, and
+  `secrets.useExternalSecrets: true` without an `externalSecretStore`
+
+`api.worker.pdb` takes `maxUnavailable` (a single worker replica with `minAvailable: 1` would block node drains).
+
+Validate locally and in CI (`Infrastructure Validation` workflow):
+
+```bash
+npm run validate:helm-values   # shipped envs must pass; fixtures in helm/health-watchers/tests/invalid/ must fail
+```
+
+To add a negative case, drop a YAML overlay into `helm/health-watchers/tests/invalid/` whose first line is
+`# expect: <substring of the expected error>`. Update `values.schema.json` whenever a template starts
+reading a new value; the schema deliberately forbids undeclared keys.
+
 ## Environment Setup
 
 ### Staging Deployment

@@ -100,7 +100,7 @@ export default function AppointmentsClient({ labels }: { labels: Labels }) {
   });
   const [confirmation, setConfirmation] = useState<Appointment | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<AppointmentSchema | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
   const [view, setView] = useState<'calendar' | 'waitlist'>('calendar');
@@ -180,7 +180,7 @@ export default function AppointmentsClient({ labels }: { labels: Labels }) {
     }
   };
 
-  const rescheduleAppointment = async (appointment: Appointment, newDate: string) => {
+  const rescheduleAppointment = async (appointment: AppointmentSchema, newDate: string) => {
     setErrorMessage(null);
     try {
       await rescheduleMutation.mutateAsync({

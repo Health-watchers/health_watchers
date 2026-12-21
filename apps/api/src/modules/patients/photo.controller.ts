@@ -126,8 +126,8 @@ router.post(
       );
 
       return res.status(201).json({ status: 'success', message: 'Photo uploaded.' });
-    } catch (err: any) {
-      return res.status(500).json({ error: 'InternalError', message: err.message });
+    } catch {
+      return res.status(500).json({ error: 'InternalError', message: 'Unable to upload photo' });
     }
   }
 );
@@ -172,8 +172,8 @@ router.get('/:id/photo', async (req: Request, res: Response) => {
     );
 
     return res.json({ status: 'success', data: { url, expiresInSeconds: 3600 } });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'InternalError', message: err.message });
+  } catch {
+    return res.status(500).json({ error: 'InternalError', message: 'Unable to retrieve photo' });
   }
 });
 
@@ -227,8 +227,8 @@ router.delete('/:id/photo', WRITE_ROLES, async (req: Request, res: Response) => 
     );
 
     return res.json({ status: 'success', message: 'Photo deleted.' });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'InternalError', message: err.message });
+  } catch {
+    return res.status(500).json({ error: 'InternalError', message: 'Unable to delete photo' });
   }
 });
 

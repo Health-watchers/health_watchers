@@ -33,7 +33,9 @@ import { runAgingReminders } from '@api/modules/billing/billing-aging';
 import { sendSurveyAssignmentNotifications } from '@api/modules/surveys/survey-assignment-notification-job';
 import { sendTrialExpiryNotifications } from '@api/modules/subscriptions/subscription-trial-expiry-job';
 import { runCacheWarmupJob } from '@api/jobs/handlers/cache-warmup.job';
+import { runEmergencyAccessExpiryJob } from '@api/modules/emergency-access/emergency-access-expiry-job';
 
+import { env } from '@api/config/env';
 export const JOB_DEFINITIONS: JobDefinition[] = [
   {
     name: 'payment-expiration',
@@ -210,6 +212,13 @@ export const JOB_DEFINITIONS: JobDefinition[] = [
     handler: () => runCacheWarmupJob(),
     idempotencyKey: (scheduledFor: Date) => `cache-warmup:${scheduledFor.toISOString().slice(0, 10)}`,
   },
+  {
+    name: 'emergency-access-expiry',
+    cron: '* * * * *',
+    description: 'Expire emergency-access grants past their deadline (#2045)',
+    handler: () => runEmergencyAccessExpiryJob(),
+    idempotencyKey: (scheduledFor: Date) => `emergency-access-expiry:${scheduledFor.toISOString().slice(0, 16)}`,
+  },
 ];
 
 let registered = false;
@@ -217,7 +226,7 @@ let registered = false;
 /** Register all jobs once, then start the scheduler for this process. */
 export async function startJobScheduler(): Promise<void> {
   // app.ts starts the server on import; keep test runs from connecting to Redis.
-  if (process.env.NODE_ENV === 'test' && process.env.JOBS_ENABLED !== 'true') return;
+  if (env.NODE_ENV === 'test' && env.JOBS_ENABLED !== 'true') return;
   if (!registered) {
     for (const def of JOB_DEFINITIONS) jobRegistry.register(def);
     registered = true;

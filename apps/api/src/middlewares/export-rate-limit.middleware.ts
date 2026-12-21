@@ -4,6 +4,7 @@ import {
   setRateLimitHeaders,
   sendRateLimitExceeded,
 } from './rate-limit.middleware';
+import { buildRateLimitKey, isValidIdentifier } from '../modules/rate-limiting';
 
 /**
  * Export rate limiter: max 5 export requests per clinic per hour.
@@ -16,10 +17,12 @@ export async function exportRateLimit(req: Request, res: Response, next: NextFun
   const clinicId = req.user?.clinicId;
   if (!clinicId)
     return res.status(401).json({ error: 'Unauthorized', message: 'No clinic context' });
+  if (!isValidIdentifier(clinicId))
+    return res.status(400).json({ error: 'Bad Request', message: 'Invalid clinic identifier' });
 
   try {
     const result = await checkRateLimit({
-      key: `export:clinic:${clinicId}`,
+      key: buildRateLimitKey('export', 'clinic', clinicId),
       limit: MAX_REQUESTS,
       windowMs: WINDOW_MS,
     });
@@ -51,10 +54,12 @@ export async function patientExportRateLimit(req: Request, res: Response, next: 
   const patientId = req.user?.patientId ?? req.user?.id;
   if (!patientId)
     return res.status(401).json({ error: 'Unauthorized', message: 'No patient context' });
+  if (!isValidIdentifier(patientId))
+    return res.status(400).json({ error: 'Bad Request', message: 'Invalid patient identifier' });
 
   try {
     const result = await checkRateLimit({
-      key: `export:patient:${patientId}`,
+      key: buildRateLimitKey('export', 'patient', patientId),
       limit: PATIENT_MAX_REQUESTS,
       windowMs: PATIENT_WINDOW_MS,
     });

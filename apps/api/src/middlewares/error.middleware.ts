@@ -8,8 +8,7 @@ import { AppError, ErrorSeverity } from '../utils/app-error';
 import { ApiErrorCode } from '@health-watchers/types';
 import { sendApiError } from '../utils/api-response';
 import { errorAnalytics, ErrorCategory } from '../utils/error-analytics';
-
-const isDev = process.env.NODE_ENV !== 'production';
+import { GENERIC_CORS_DENIED_MESSAGE, isCorsError } from './cors.middleware';
 
 const GENERIC_INTERNAL_MESSAGE =
   'An unexpected error occurred. Our team has been notified. Please try again or contact support if the problem persists.';
@@ -62,7 +61,89 @@ function serializeError(err: unknown): Record<string, unknown> {
 
 interface MongoServerError extends Error {
   code?: number;
+  codeName?: string;
   keyValue?: Record<string, unknown>;
+}
+
+// MongoDB replica-set failover / transient topology error codes and names.
+const TRANSIENT_MONGO_CODES = new Set<number>([
+  6, // HostUnreachable
+  7, // HostNotFound
+  89, // NetworkTimeout
+  91, // ShutdownInProgress
+  189, // PrimarySteppedDown
+  262, // ExceededTimeLimit
+  9001, // SocketException
+  10107, // NotWritablePrimary
+  11600, // InterruptedAtShutdown
+  11602, // InterruptedDueToReplStateChange
+  13435, // NotPrimaryNoSecondaryOk
+  13436, // NotPrimaryOrSecondary
+]);
+
+const TRANSIENT_MONGO_NAMES = new Set<string>([
+  'MongoNetworkError',
+  'MongoNetworkTimeoutError',
+  'MongoServerSelectionError',
+  'MongoNotConnectedError',
+  'MongoTopologyClosedError',
+  'MongoPoolClearedError',
+  'NotWritablePrimary',
+  'NotPrimaryNoSecondaryOk',
+  'NotPrimaryOrSecondary',
+  'PrimarySteppedDown',
+  'InterruptedDueToReplStateChange',
+  'InterruptedAtShutdown',
+  'ShutdownInProgress',
+  'HostUnreachable',
+  'HostNotFound',
+  'NetworkTimeout',
+  'SocketException',
+]);
+
+const TRANSIENT_MONGO_MESSAGE_PATTERN =
+  /(not\s*writable\s*primary|not\s*master|primary\s*stepped\s*down|interrupted\s*due\s*to\s*repl\s*state\s*change|server\s*selection\s*timed\s*out|topology\s*was\s*destroyed|connection\s*pool\s*cleared|socket\s*exception|network\s*timeout)/i;
+
+const RETRY_AFTER_SECONDS = 5;
+
+const TRANSIENT_DB_MESSAGE =
+  'The database is temporarily unavailable. Please retry your request shortly.';
+
+/**
+ * Detect transient MongoDB replica-set failover / topology errors that should be
+ * surfaced as a retryable 503 rather than a 500.
+ */
+export function isTransientMongoError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+
+  const candidate = err as MongoServerError & { errorLabels?: unknown };
+
+  if (typeof candidate.code === 'number' && TRANSIENT_MONGO_CODES.has(candidate.code)) {
+    return true;
+  }
+
+  if (typeof candidate.codeName === 'string' && TRANSIENT_MONGO_NAMES.has(candidate.codeName)) {
+    return true;
+  }
+
+  if (typeof candidate.name === 'string' && TRANSIENT_MONGO_NAMES.has(candidate.name)) {
+    return true;
+  }
+
+  if (
+    Array.isArray(candidate.errorLabels) &&
+    candidate.errorLabels.some(
+      (label) => label === 'RetryableWriteError' || label === 'TransientTransactionError'
+    )
+  ) {
+    return true;
+  }
+
+  if (typeof candidate.message === 'string' && TRANSIENT_MONGO_MESSAGE_PATTERN.test(candidate.message)) {
+    return true;
+  }
+
+  return false;
 }
 
 export interface ErrorMetrics {
@@ -118,6 +199,27 @@ export function getErrorMetrics(): ErrorMetrics {
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   const ctx = requestContext(req);
 
+  // CORS rejections → 403 without exposing allow-list logic or inflating 5xx metrics
+  if (isCorsError(err)) {
+    trackError('medium', 'authorization');
+    errorAnalytics.recordError(
+      'CORS_NOT_ALLOWED',
+      ErrorCategory.AUTHORIZATION,
+      'medium',
+      req.user?.userId
+    );
+    logger.warn({ ...ctx, category: 'authorization' }, GENERIC_CORS_DENIED_MESSAGE);
+    sendApiError(
+      res,
+      403,
+      'authorization',
+      ApiErrorCode.FORBIDDEN,
+      GENERIC_CORS_DENIED_MESSAGE,
+      { requestId: req.requestId }
+    );
+    return;
+  }
+
   // AppError — structured application errors with severity and category
   if (err instanceof AppError) {
     trackError(err.severity, err.category);
@@ -143,7 +245,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
       {
         requestId: req.requestId,
         ...(err.context ? { details: err.context } : {}),
-        ...(isDev && err.stack ? { stack: err.stack } : {}),
       }
     );
     return;
@@ -222,16 +323,45 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     trackError('low', 'conflict');
     errorAnalytics.recordError('DUPLICATE_ENTRY', ErrorCategory.CONFLICT, 'low', req.user?.userId);
     const field = mongoErr.keyValue ? Object.keys(mongoErr.keyValue)[0] : 'field';
-    const value = mongoErr.keyValue?.[field];
-    const valueHint = value ? ` ("${value}")` : '';
     logger.warn({ ...ctx, field }, 'Duplicate key conflict');
     sendApiError(
       res,
       409,
       'conflict',
       ApiErrorCode.CONFLICT,
-      `A record with this ${field}${valueHint} already exists. Please use a unique value.`,
+      `A record with this ${field} already exists. Please use a unique value.`,
       { requestId: req.requestId, details: { field } }
+    );
+    return;
+  }
+
+  // Transient MongoDB replica-set failover / topology errors → 503
+  if (isTransientMongoError(err)) {
+    trackError('medium', 'database_unavailable');
+    errorAnalytics.recordError(
+      'SERVICE_UNAVAILABLE',
+      ErrorCategory.INTERNAL,
+      'medium',
+      req.user?.userId
+    );
+    // Log only non-sensitive identifiers — never connection strings or PHI.
+    logger.warn(
+      {
+        ...ctx,
+        mongoCode: mongoErr?.code,
+        mongoCodeName: mongoErr?.codeName,
+        errorName: err instanceof Error ? err.name : undefined,
+      },
+      'Transient MongoDB failover error'
+    );
+    res.setHeader('Retry-After', String(RETRY_AFTER_SECONDS));
+    sendApiError(
+      res,
+      503,
+      'service_unavailable',
+      ApiErrorCode.SERVICE_UNAVAILABLE,
+      TRANSIENT_DB_MESSAGE,
+      { requestId: req.requestId }
     );
     return;
   }
@@ -292,16 +422,15 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   // Report unexpected errors to Sentry (skips 4xx — those are expected)
   Sentry.captureException(err);
 
-  // Never leak internal error details to clients in production.
-  // The response envelope is limited to { error, message, requestId }.
-  const stack = isDev && err instanceof Error ? err.stack : undefined;
+  // Never leak internal error details or stack traces to clients.
+  // The response envelope is limited to { error, code, message, requestId }.
   sendApiError(
     res,
     500,
     'internal',
     ApiErrorCode.INTERNAL_SERVER_ERROR,
     GENERIC_INTERNAL_MESSAGE,
-    { requestId: req.requestId, ...(stack ? { stack } : {}) }
+    { requestId: req.requestId }
   );
 }
 

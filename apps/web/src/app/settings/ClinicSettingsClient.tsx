@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
+import { API_V1, apiV1Fetch, csrfHeader } from '@/lib/api';
 
 const DAYS = [
   'monday',
@@ -13,7 +14,6 @@ const DAYS = [
   'saturday',
   'sunday',
 ] as const;
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 interface WorkingDay {
   open: string;
@@ -54,24 +54,16 @@ interface ClinicSettings {
 }
 
 async function fetchSettings(): Promise<ClinicSettings> {
-  const res = await fetch(`${API}/api/v1/settings`, { credentials: 'include' });
-  if (!res.ok) throw new Error('Failed to load settings');
-  const body = await res.json();
+  const body = await apiV1Fetch('/settings');
   return body.data;
 }
 
 async function saveSettings(data: Partial<ClinicSettings>): Promise<ClinicSettings> {
-  const res = await fetch(`${API}/api/v1/settings`, {
+  const body = await apiV1Fetch('/settings', {
     method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? 'Failed to save settings');
-  }
-  return (await res.json()).data;
+  return body.data;
 }
 
 export default function ClinicSettingsClient() {
@@ -91,9 +83,10 @@ export default function ClinicSettingsClient() {
     formData.append('logo', file);
     setUploadingLogo(true);
     try {
-      const res = await fetch(`${API}/api/v1/settings/logo`, {
+      const res = await fetch(`${API_V1}/settings/logo`, {
         method: 'POST',
         credentials: 'include',
+        headers: csrfHeader(),
         body: formData,
       });
       if (!res.ok) {

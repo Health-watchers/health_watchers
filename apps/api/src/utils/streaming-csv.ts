@@ -1,5 +1,6 @@
 import { PassThrough, Transform } from 'stream';
 import { Response } from 'express';
+import { neutralizeCsvFormula } from '@api/utils/csv-formula-guard';
 
 export interface StreamingCsvOptions {
   headers: string[];
@@ -21,7 +22,7 @@ export class StreamingCsvGenerator {
 
   private escapeField(value: any): string {
     if (value === null || value === undefined) return '';
-    const str = String(value);
+    const str = neutralizeCsvFormula(String(value));
     if (str.includes(this.delimiter) || str.includes('"') || str.includes('\n')) {
       return `"${str.replace(/"/g, '""')}"`;
     }

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import Link from 'next/link';
 import { PageWrapper, PageHeader, Button } from '@/components/ui';
@@ -11,13 +12,10 @@ import { VaccinationStatus } from '@/components/dashboard/VaccinationStatus';
 import { AppointmentTimeline } from '@/components/dashboard/AppointmentTimeline';
 import { ActionItems } from '@/components/dashboard/ActionItems';
 import { PendingPeerReviewsWidget } from '@/components/dashboard/PendingPeerReviewsWidget';
-
-const API = 'http://localhost:3001/api/v1';
+import { apiV1Fetch } from '@/lib/api';
 
 async function fetchDashboard() {
-  const res = await fetch(`${API}/dashboard`);
-  if (!res.ok) throw new Error('Failed to load dashboard');
-  const json = await res.json();
+  const json = await apiV1Fetch('/dashboard');
   return json.data;
 }
 
@@ -53,6 +51,25 @@ export default function DashboardClient({ labels }: { labels: DashboardLabels })
     queries: [{ queryKey: ['dashboard'], queryFn: fetchDashboard }],
   });
 
+  // `toLocaleDateString` depends on the runtime's timezone/locale. Computing
+  // it directly during render produces different markup on the server
+  // (Node's timezone) than during client hydration (the browser's), which
+  // React flags as a hydration mismatch and can show the wrong weekday near
+  // a timezone boundary. Deferring it to a post-mount effect means the
+  // server and the first client render agree (both render `null`), and the
+  // real date is filled in right after hydration. See #2077.
+  const [todayLabel, setTodayLabel] = useState<string | null>(null);
+  useEffect(() => {
+    setTodayLabel(
+      new Date().toLocaleDateString(undefined, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    );
+  }, []);
+
   const stats = data?.stats;
   const recentPatients: Record<string, unknown>[] = data?.recentPatients ?? [];
   const todayEncounters: Record<string, unknown>[] = data?.todayEncounters ?? [];
@@ -62,7 +79,7 @@ export default function DashboardClient({ labels }: { labels: DashboardLabels })
     <PageWrapper className="space-y-8 py-8">
       <PageHeader
         title={labels.title}
-        subtitle={`${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
+        subtitle={todayLabel ?? ''}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="primary" size="sm">

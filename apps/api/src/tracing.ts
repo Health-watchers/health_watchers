@@ -17,15 +17,17 @@ import {
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import { context, trace, isSpanContextValid } from '@opentelemetry/api';
+import { redactSpanUrlAttributes } from './utils/trace-redaction';
 
-const isDev = process.env.NODE_ENV !== 'production';
-const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
-const samplingRate = parseFloat(process.env.OTEL_SAMPLING_RATE ?? (isDev ? '1.0' : '0.1'));
+import { env, APP_PACKAGE_VERSION } from '@api/config/env';
+const isDev = env.NODE_ENV !== 'production';
+const otlpEndpoint = env.OTEL_EXPORTER_OTLP_ENDPOINT;
+const samplingRate = parseFloat(env.OTEL_SAMPLING_RATE ?? (isDev ? '1.0' : '0.1'));
 
 const resource = resourceFromAttributes({
   [ATTR_SERVICE_NAME]: 'health-watchers-api',
-  [ATTR_SERVICE_VERSION]: process.env.npm_package_version ?? '1.0.0',
-  environment: process.env.NODE_ENV ?? 'development',
+  [ATTR_SERVICE_VERSION]: APP_PACKAGE_VERSION ?? '1.0.0',
+  environment: env.NODE_ENV ?? 'development',
 });
 
 function buildExporter() {
@@ -50,6 +52,9 @@ const sdk = new NodeSDK({
         headersToSpanAttributes: {
           server: { requestHeaders: ['x-request-id', 'traceparent'] },
         },
+        // #2097 — strip query-string values (which may carry PHI via a
+        // free-text `q` search param) from server-span URL attributes.
+        requestHook: redactSpanUrlAttributes,
       },
     }),
   ],

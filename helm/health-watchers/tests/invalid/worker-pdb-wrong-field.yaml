@@ -1,0 +1,5 @@
+# expect: minAvailable
+api:
+  worker:
+    pdb:
+      minAvailable: 1

@@ -6,7 +6,7 @@ import { recordSuccess, recordFailure } from '../metrics.js';
 
 const router = Router();
 
-const METRICS_PASSWORD = process.env.METRICS_PASSWORD ?? '';
+const METRICS_PASSWORD = stellarConfig.metricsPassword;
 
 function requireMetricsAuth(req: any, res: any, next: any) {
   const authHeader = req.headers.authorization;

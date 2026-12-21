@@ -37,6 +37,10 @@ const PatientForm = React.forwardRef<HTMLFormElement, PatientFormProps>(
 
     const [errors, setErrors] = useState<Partial<Record<keyof PatientFormData, string>>>({});
     const [submitting, setSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState<string | null>(null);
+    // Guards against overlapping submissions triggered before React re-renders
+    // with the updated `submitting` state.
+    const submittingRef = useRef(false);
 
     // Dirty state: becomes true as soon as any field changes from its initial value.
     const [isDirty, setIsDirty] = useState(false);
@@ -77,6 +81,7 @@ const PatientForm = React.forwardRef<HTMLFormElement, PatientFormProps>(
           [name]: value,
         }));
         setIsDirty(true);
+        setSubmitError(null);
         // Clear error when user starts typing
         if (errors[name as keyof PatientFormData]) {
           setErrors((prev) => ({
@@ -91,19 +96,38 @@ const PatientForm = React.forwardRef<HTMLFormElement, PatientFormProps>(
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault();
 
+      if (submittingRef.current || submitting || isLoading) {
+        return;
+      }
+
       if (!validateForm()) {
         return;
       }
 
+      submittingRef.current = true;
       setSubmitting(true);
+      setSubmitError(null);
       try {
         await onSubmit(formData);
         setIsDirty(false);
         // Invalidate patient list queries after successful submission
         await queryClient.invalidateQueries({ queryKey: queryKeys.patients.all });
       } catch (error) {
-        console.error('Form submission error:', error);
+        // Preserve all unsaved form values; only surface validation errors.
+        // Never log raw patient values (PHI) — log non-sensitive metadata only.
+        const { fieldErrors, message } = extractServerErrors(error);
+        if (Object.keys(fieldErrors).length > 0) {
+          setErrors((prev) => ({ ...prev, ...fieldErrors }));
+        }
+        setSubmitError(message);
+        // Keep the unsaved-changes guard active after a failed submission.
+        setIsDirty(true);
+        console.error('Patient form submission failed', {
+          type: error instanceof Error ? error.name : typeof error,
+          status: getErrorStatus(error),
+        });
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
     };
@@ -188,6 +212,13 @@ const PatientForm = React.forwardRef<HTMLFormElement, PatientFormProps>(
           required
         />
 
+        {/* Server-side submission error */}
+        {submitError && (
+          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {submitError}
+          </div>
+        )}
+
         {/* Footer with action buttons */}
         <div className="flex gap-3 pt-6">
           <Button
@@ -242,5 +273,72 @@ const PatientForm = React.forwardRef<HTMLFormElement, PatientFormProps>(
 );
 
 PatientForm.displayName = 'PatientForm';
+
+const GENERIC_SUBMIT_ERROR = 'Unable to save patient. Please check the form and try again.';
+
+const PATIENT_FIELD_KEYS: ReadonlyArray<keyof PatientFormData> = [
+  'firstName',
+  'lastName',
+  'dateOfBirth',
+  'sex',
+  'contactNumber',
+  'address',
+];
+
+function isPatientField(key: string): key is keyof PatientFormData {
+  return (PATIENT_FIELD_KEYS as ReadonlyArray<string>).includes(key);
+}
+
+function getErrorStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const candidate = error as { status?: unknown; response?: { status?: unknown } };
+  if (typeof candidate.status === 'number') return candidate.status;
+  if (typeof candidate.response?.status === 'number') return candidate.response.status;
+  return undefined;
+}
+
+/**
+ * Normalizes an unknown server error payload into field-level errors and a
+ * safe, generic message. Malformed or unexpected payloads fall back to a
+ * generic message without exposing raw server data.
+ */
+function extractServerErrors(error: unknown): {
+  fieldErrors: Partial<Record<keyof PatientFormData, string>>;
+  message: string;
+} {
+  const fieldErrors: Partial<Record<keyof PatientFormData, string>> = {};
+  let message = GENERIC_SUBMIT_ERROR;
+
+  if (typeof error !== 'object' || error === null) {
+    return { fieldErrors, message };
+  }
+
+  const payload = error as {
+    message?: unknown;
+    fieldErrors?: unknown;
+    errors?: unknown;
+    response?: { data?: unknown };
+  };
+
+  const rawErrors = payload.fieldErrors ?? payload.errors ?? payload.response?.data;
+
+  if (typeof rawErrors === 'object' && rawErrors !== null && !Array.isArray(rawErrors)) {
+    const record = rawErrors as Record<string, unknown>;
+    for (const [key, value] of Object.entries(record)) {
+      if (!isPatientField(key)) continue;
+      if (typeof value === 'string' && value.trim()) {
+        fieldErrors[key] = value;
+      } else if (Array.isArray(value) && typeof value[0] === 'string' && value[0].trim()) {
+        fieldErrors[key] = value[0];
+      }
+    }
+  }
+
+  if (typeof payload.message === 'string' && payload.message.trim()) {
+    message = payload.message;
+  }
+
+  return { fieldErrors, message };
+}
 
 export { PatientForm };

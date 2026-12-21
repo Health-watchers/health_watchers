@@ -15,6 +15,7 @@ import {
   pharmacyExportToCsv,
 } from '@/lib/medications/pharmacy';
 import { getSampleMedications, getSamplePatient } from '@/lib/medications/sampleData';
+import { shouldApplyMedicationsResult } from '@/lib/medications/format';
 import type { Medication } from '@/lib/medications/types';
 
 const OKAFOR_MEDICATIONS = getSampleMedications('p-1001');
@@ -185,6 +186,44 @@ describe('medication reconciliation (#1314)', () => {
     expect(entries.some((entry) => entry.drugName === 'Ibuprofen')).toBe(false);
     expect(unresolvedCount(entries)).toBe(5);
   });
+
+  it('deduplicates duplicate clinic and reported entries and keeps the newest update', () => {
+    const metforminBase = medicationByDrugId('metformin');
+    const staleDup: Medication = {
+      ...metforminBase,
+      id: 'med-dup-stale',
+      dosage: '250 mg',
+      updatedAt: '2026-09-01T00:00:00.000Z',
+    };
+    const newerDup: Medication = {
+      ...metforminBase,
+      id: 'med-dup-new',
+      drugName: '  metformin  ',
+      dosage: '500 mg',
+      updatedAt: '2026-09-25T00:00:00.000Z',
+    };
+
+    const entries = buildReconciliation(
+      [staleDup, newerDup],
+      [
+        {
+          drugName: 'Metformin',
+          dosage: '250 mg',
+          frequency: 'twice_daily',
+          updatedAt: '2026-09-10T00:00:00.000Z',
+        },
+        {
+          drugName: 'metformin',
+          dosage: '500 mg',
+          frequency: 'twice_daily',
+          updatedAt: '2026-09-26T00:00:00.000Z',
+        },
+      ]
+    );
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.status).toBe('match');
+  });
 });
 
 describe('pharmacy export (#1314)', () => {
@@ -220,5 +259,21 @@ describe('pharmacy export (#1314)', () => {
   it('builds a file name containing the patient and the date', () => {
     const name = pharmacyExportFilename(patient, new Date('2026-09-24T00:00:00.000Z'));
     expect(name).toBe('pharmacy-export-ada-okafor-2026-09-24.csv');
+  });
+});
+
+describe('medications query resync (#2075)', () => {
+  it('applies a result the first time it is seen for a patient', () => {
+    expect(shouldApplyMedicationsResult(null, 'p-1001')).toBe(true);
+  });
+
+  it('applies a result when the patient changed', () => {
+    expect(shouldApplyMedicationsResult('p-1001', 'p-1002')).toBe(true);
+  });
+
+  it('ignores a background refetch of the same patient, preserving local edits', () => {
+    // A just-added medication's interaction badge must not disappear just
+    // because window focus (or a retry) re-resolved the same query.
+    expect(shouldApplyMedicationsResult('p-1001', 'p-1001')).toBe(false);
   });
 });

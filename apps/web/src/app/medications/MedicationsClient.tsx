@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Badge,
@@ -35,7 +35,7 @@ import {
 } from '@/components/medications/SideEffectReport';
 import { generateAdherenceDoses } from '@/lib/medications/adherence';
 import { FREQUENCY_LABELS } from '@/lib/medications/labels';
-import { makeId, todayIso } from '@/lib/medications/format';
+import { makeId, shouldApplyMedicationsResult, todayIso } from '@/lib/medications/format';
 import {
   checkRegimenInteractions,
   highestSeverity,
@@ -125,8 +125,15 @@ export default function MedicationsClient() {
     queryFn: () => loadMedications(patientId),
   });
 
+  // Tracks which patient the local state was last seeded for, so a background
+  // refetch of the same patient (window focus, retry) doesn't clobber
+  // locally-held edits that were never persisted to a backend. See #2075.
+  const loadedPatientRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!data) return;
+    if (!shouldApplyMedicationsResult(loadedPatientRef.current, patientId)) return;
+    loadedPatientRef.current = patientId;
     setMedications(data.medications);
     setRefills(data.source === 'sample' ? SAMPLE_REFILL_REQUESTS : []);
     setSideEffects(data.source === 'sample' ? SAMPLE_SIDE_EFFECT_REPORTS : []);
@@ -134,7 +141,7 @@ export default function MedicationsClient() {
     setDoseOverrides({});
     const firstActive = data.medications.find((item) => item.status === 'active');
     setAdherenceMedicationId(firstActive?.id ?? data.medications[0]?.id ?? '');
-  }, [data]);
+  }, [data, patientId]);
 
   /** Gives visual feedback while a change is applied. */
   const persist = useCallback((mutate: () => void) => {

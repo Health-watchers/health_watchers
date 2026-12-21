@@ -18,6 +18,7 @@ import { UserModel } from '@api/modules/auth/models/user.model';
 import { enqueueEmail } from '@api/utils/email-queue';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 const CARE_TEAM_ROLES = ['DOCTOR', 'NURSE'] as const;
 
 /**
@@ -168,9 +169,9 @@ async function notifyCareTeam({
               <li><strong>File:</strong> ${fileName}</li>
               <li><strong>Category:</strong> ${category}</li>
             </ul>
-            <p><a href="${process.env.WEB_URL ?? ''}${documentLink}">View document →</a></p>
+            <p><a href="${env.WEB_URL ?? ''}${documentLink}">View document →</a></p>
           `.trim(),
-          text: `${notificationMessage} View at: ${process.env.WEB_URL ?? ''}${documentLink}`,
+          text: `${notificationMessage} View at: ${env.WEB_URL ?? ''}${documentLink}`,
         }).catch((err) =>
           logger.error({ err, userId: member._id }, '[portal-docs] Failed to enqueue notification email')
         )

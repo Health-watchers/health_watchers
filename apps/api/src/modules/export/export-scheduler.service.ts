@@ -9,6 +9,8 @@
  */
 
 import logger from '@api/utils/logger';
+import { Types } from 'mongoose';
+import { auditLog } from '@api/modules/audit/audit.service';
 import { ExportScheduleModel, IExportSchedule } from './export-schedule.model';
 import { buildComprehensiveRecord, renderJson, renderCsv } from './export-request.service';
 import { buildHl7Bundle } from './hl7-v2-mapper';
@@ -294,6 +296,25 @@ export class ExportSchedulerService {
 
     const signature = schedule.sign ? signExportData(plaintext) : undefined;
     const encryptedPayload = schedule.encrypt ? encryptExportData(plaintext) : undefined;
+
+    if (Types.ObjectId.isValid(String(schedule.clinicId))) {
+      await auditLog({
+        action: schedule.patientId ? 'EXPORT_PATIENT_DATA' : 'EXPORT_BULK_PATIENT_DATA',
+        resourceType: schedule.patientId ? 'Patient' : 'Clinic',
+        resourceId: String(schedule.patientId ?? schedule.clinicId),
+        userId: schedule.createdBy ? String(schedule.createdBy) : undefined,
+        clinicId: String(schedule.clinicId),
+        outcome: 'SUCCESS',
+        metadata: {
+          scheduleId,
+          format,
+          recordCount,
+          encrypted: Boolean(schedule.encrypt),
+          signed: Boolean(schedule.sign),
+          scheduled: true,
+        },
+      });
+    }
 
     logger.info({ scheduleId, format, recordCount }, 'Scheduled export completed successfully');
     return { scheduleId, runAt, status: 'success', format, recordCount, encryptedPayload, signature };

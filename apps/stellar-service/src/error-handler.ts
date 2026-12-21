@@ -7,6 +7,14 @@ export interface HorizonError {
   retryable: boolean;
   suggestedAction: string;
   statusCode: number;
+  /**
+   * True when the outcome of the request is unknown (e.g. a timeout after the
+   * request may have reached the network). Callers must reconcile state
+   * before retrying, especially for mutating operations.
+   */
+  ambiguous?: boolean;
+  /** True when the caller must reconcile on-chain state before any retry. */
+  reconciliationRequired?: boolean;
 }
 
 /**
@@ -222,6 +230,7 @@ export function parseHorizonError(error: any): HorizonError {
       retryable: true,
       suggestedAction: 'Retry with higher fee',
       statusCode: 504,
+      ambiguous: true,
     };
   }
 
@@ -235,13 +244,56 @@ export function parseHorizonError(error: any): HorizonError {
   };
 }
 
+export interface RetryOptions {
+  /**
+   * Marks the wrapped operation as mutating (e.g. a Soroban contract call
+   * that changes state). Mutating operations are never retried automatically
+   * after an ambiguous timeout response unless `allowIdempotentRetry` is set.
+   */
+  mutating?: boolean;
+  /**
+   * Explicit opt-in allowing retries of a mutating operation after an
+   * ambiguous timeout. Only set this when the caller has reconciled state or
+   * the operation is guaranteed idempotent.
+   */
+  allowIdempotentRetry?: boolean;
+}
+
 /**
- * Retry logic with exponential backoff
+ * Error thrown when a mutating operation times out and automatic retry is
+ * suppressed because the outcome is ambiguous.
+ */
+export class AmbiguousTimeoutError extends Error {
+  readonly code = 'ambiguous_timeout';
+  readonly retryable = false;
+  readonly reconciliationRequired = true;
+  readonly ambiguous = true;
+  readonly cause: unknown;
+
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.name = 'AmbiguousTimeoutError';
+    this.cause = cause;
+  }
+
+  toResponse(): ErrorResponse {
+    return buildErrorResponse(this.code, this.message, { retryable: this.retryable });
+  }
+}
+
+/**
+ * Retry logic with exponential backoff.
+ *
+ * Timeout responses are ambiguous: the request may have been applied even
+ * though no response was received. For mutating operations, automatic retries
+ * are suppressed unless the caller explicitly opts in via
+ * `options.allowIdempotentRetry`.
  */
 export async function retryWithBackoff<T>(
   fn: () => Promise<T>,
   maxRetries: number = 3,
-  baseDelayMs: number = 1000
+  baseDelayMs: number = 1000,
+  options: RetryOptions = {}
 ): Promise<T> {
   let lastError: any;
 
@@ -254,6 +306,28 @@ export async function retryWithBackoff<T>(
 
       if (!horizonError.retryable || attempt === maxRetries - 1) {
         throw error;
+      }
+
+      if (
+        horizonError.ambiguous &&
+        options.mutating &&
+        !options.allowIdempotentRetry
+      ) {
+        logger.warn(
+          {
+            requestId: getRequestId(),
+            attempt: attempt + 1,
+            maxRetries,
+            errorCode: horizonError.errorCode,
+            ambiguous: true,
+            reconciliationRequired: true,
+          },
+          'Suppressing automatic retry of mutating operation after ambiguous timeout'
+        );
+        throw new AmbiguousTimeoutError(
+          'Mutating operation timed out with an ambiguous outcome; reconcile state before retrying',
+          error
+        );
       }
 
       const delayMs = baseDelayMs * Math.pow(2, attempt);

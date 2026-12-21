@@ -20,6 +20,7 @@ import { sendMail } from '@api/utils/mailer';
 import { smsOtpService } from './sms-otp.service';
 import logger from '@api/utils/logger';
 
+import { env } from '@api/config/env';
 /** Minimal shape of the user document this service needs. */
 export interface PortalSecurityUser {
   _id: unknown;
@@ -59,11 +60,11 @@ export interface CaptchaVerifier {
  */
 export const captchaVerifier: CaptchaVerifier = {
   async verifyCaptcha(token: string | undefined, ip?: string): Promise<boolean> {
-    const provider = (process.env.CAPTCHA_PROVIDER ?? 'none').toLowerCase();
+    const provider = (env.CAPTCHA_PROVIDER ?? 'none').toLowerCase();
     if (provider === 'none' || provider === '') return true;
     if (!token) return false;
 
-    const secret = process.env.CAPTCHA_SECRET;
+    const secret = env.CAPTCHA_SECRET;
     if (!secret) {
       logger.warn('[portal-login-security] CAPTCHA_PROVIDER set but CAPTCHA_SECRET missing');
       return false;

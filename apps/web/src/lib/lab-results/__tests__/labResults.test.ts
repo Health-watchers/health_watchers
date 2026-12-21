@@ -8,6 +8,7 @@ import {
   flagForValue,
   isAbnormalFlag,
   isCriticalFlag,
+  isInvertedDateRange,
   sortSetsNewestFirst,
   toFindings,
 } from '@/lib/lab-results/evaluation';
@@ -89,6 +90,21 @@ describe('search and filtering (#1313)', () => {
       })
     ).toHaveLength(11);
     expect(filterFindings(FINDINGS, { ...NO_FILTERS, status: 'corrected' })).toHaveLength(3);
+  });
+
+  it('flags an inverted collected-date range instead of silently returning nothing (#2076)', () => {
+    expect(isInvertedDateRange({ dateFrom: '2026-08-31', dateTo: '2026-08-01' })).toBe(true);
+    expect(isInvertedDateRange({ dateFrom: '2026-08-01', dateTo: '2026-08-31' })).toBe(false);
+    expect(isInvertedDateRange({ dateFrom: '2026-08-01', dateTo: '2026-08-01' })).toBe(false);
+    expect(isInvertedDateRange({ dateFrom: '', dateTo: '2026-08-01' })).toBe(false);
+    expect(isInvertedDateRange({ dateFrom: '2026-08-01', dateTo: '' })).toBe(false);
+
+    // An inverted range used to apply both bounds literally, which can never
+    // match anything (collectedAt >= from AND collectedAt <= to with
+    // from > to). It must not silently empty the report.
+    expect(
+      filterFindings(FINDINGS, { ...NO_FILTERS, dateFrom: '2026-08-31', dateTo: '2026-08-01' })
+    ).toHaveLength(FINDINGS.length);
   });
 });
 

@@ -5,6 +5,8 @@
  * flattens the group key into columns so the output is a normal wide table.
  */
 
+import { neutralizeCsvFormula } from '@api/utils/csv-formula-guard';
+
 export interface ResultRow {
   key: Record<string, unknown>;
   value: number;
@@ -12,7 +14,7 @@ export interface ResultRow {
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const s = value instanceof Date ? value.toISOString() : String(value);
+  const s = neutralizeCsvFormula(value instanceof Date ? value.toISOString() : String(value));
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

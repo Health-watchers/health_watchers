@@ -27,16 +27,25 @@ export interface LabResultResponse {
   updatedAt: string;
 }
 
+function extractRefId(val: unknown): string | undefined {
+  if (val === null || val === undefined) return undefined;
+  if (typeof val === 'object' && '_id' in (val as Record<string, unknown>)) {
+    const id = (val as Record<string, unknown>)._id;
+    return id !== null && id !== undefined ? String(id) : undefined;
+  }
+  return String(val);
+}
+
 export function toLabResultResponse(
   doc: Document & Record<string, any>,
   role?: AppRole
 ): LabResultResponse {
   const response: LabResultResponse = {
     id: String(doc._id),
-    patientId: String(doc.patientId),
-    encounterId: doc.encounterId ? String(doc.encounterId) : undefined,
-    clinicId: String(doc.clinicId),
-    orderedBy: String(doc.orderedBy),
+    patientId: extractRefId(doc.patientId) ?? '',
+    encounterId: extractRefId(doc.encounterId),
+    clinicId: extractRefId(doc.clinicId) ?? '',
+    orderedBy: extractRefId(doc.orderedBy) ?? '',
     testName: doc.testName,
     testCode: doc.testCode,
     status: doc.status,
@@ -49,11 +58,9 @@ export function toLabResultResponse(
       doc.criticalAcknowledgedAt instanceof Date
         ? doc.criticalAcknowledgedAt.toISOString()
         : doc.criticalAcknowledgedAt,
-    criticalAcknowledgedBy: doc.criticalAcknowledgedBy
-      ? String(doc.criticalAcknowledgedBy)
-      : undefined,
+    criticalAcknowledgedBy: extractRefId(doc.criticalAcknowledgedBy),
     reviewedAt: doc.reviewedAt instanceof Date ? doc.reviewedAt.toISOString() : doc.reviewedAt,
-    reviewedBy: doc.reviewedBy ? String(doc.reviewedBy) : undefined,
+    reviewedBy: extractRefId(doc.reviewedBy),
     reviewComment: doc.reviewComment,
     orderedAt: doc.orderedAt instanceof Date ? doc.orderedAt.toISOString() : doc.orderedAt,
     resultedAt: doc.resultedAt instanceof Date ? doc.resultedAt.toISOString() : doc.resultedAt,

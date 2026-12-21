@@ -1,5 +1,6 @@
 # CODEOWNERS file for Health Watchers
-# This file defines code ownership and automatic PR review assignment
+# This file defines code ownership and automatic PR review assignment.
+# Branch protection on `main` should enable "Require review from Code Owners".
 # See: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
 # Default owners for everything in the repo
@@ -11,13 +12,16 @@
 /apps/api/src/utils/sanitize.ts @Health-watchers/security-team
 /apps/web/src/app/api/auth/ @Health-watchers/security-team
 
-# Payment processing requires finance and security team review
+# Payment processing & smart contracts require finance and security team review
 /apps/stellar-service/ @Health-watchers/finance-team @Health-watchers/security-team
 /apps/web/src/app/payments/ @Health-watchers/finance-team
-/apps/api/src/modules/payments/ @Health-watchers/finance-team
+/apps/api/src/modules/payments/ @Health-watchers/finance-team @Health-watchers/security-team
+/contracts/ @Health-watchers/finance-team @Health-watchers/security-team
 
-# Infrastructure and CI/CD
+# Infrastructure, Kubernetes/Helm charts, and CI/CD
 /.github/workflows/ @Health-watchers/devops-team
+/helm/ @Health-watchers/devops-team
+/k8s/ @Health-watchers/devops-team
 /apps/*/Dockerfile @Health-watchers/devops-team
 /.github/dependabot.yml @Health-watchers/devops-team
 /turbo.json @Health-watchers/devops-team
@@ -26,9 +30,10 @@
 /apps/web/src/components/ @Health-watchers/frontend-team
 /apps/web/src/app/ @Health-watchers/frontend-team
 
-# Database models and schemas
+# Database models, schemas, and migrations
 /apps/api/src/modules/*/models/ @Health-watchers/backend-team
 /apps/api/src/modules/*/*.model.ts @Health-watchers/backend-team
+/scripts/migrations/ @Health-watchers/backend-team
 
 # Configuration and environment
 /.env.example @Health-watchers/devops-team
@@ -37,4 +42,9 @@
 
 # Documentation
 /*.md @Health-watchers/core-team
+/apps/docs/ @Health-watchers/core-team
 /SECURITY.md @Health-watchers/security-team
+
+# Infrastructure changes are risk-gated (see docs/TERRAFORM_CHANGE_POLICY.md)
+/terraform/ @Health-watchers/core-team
+/scripts/terraform-policy/ @Health-watchers/core-team

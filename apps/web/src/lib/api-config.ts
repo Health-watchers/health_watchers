@@ -1,17 +1,17 @@
-import { API_URL } from './api';
+import { webConfig } from './config';
 
-// API Configuration
+// API Configuration — derived from lib/config.ts (single source of truth)
 export const API_CONFIG = {
   // Use v2 as the default for new features
-  V2_BASE_URL: `${API_URL}/api/v2`,
+  V2_BASE_URL: webConfig.api.v2BaseUrl,
   // Keep v1 for backward compatibility during migration
-  V1_BASE_URL: `${API_URL}/api/v1`,
+  V1_BASE_URL: webConfig.api.v1BaseUrl,
 
   // Default to v2 for new implementations
-  DEFAULT_BASE_URL: `${API_URL}/api/v2`,
+  DEFAULT_BASE_URL: webConfig.api.v2BaseUrl,
 
   // Socket.IO configuration
-  SOCKET_URL: API_URL,
+  SOCKET_URL: webConfig.api.url,
   SOCKET_OPTIONS: {
     transports: ['websocket', 'polling'],
     upgrade: true,

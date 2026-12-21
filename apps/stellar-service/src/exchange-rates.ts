@@ -135,11 +135,11 @@ class ExchangeRateManager {
         throw new Error(`CoinGecko API returned ${response.status}: ${response.statusText}`);
       }
 
-      const data = (await response.json()) as Record<string, Record<string, number>>;
-      const rate = data[fromId]?.[toId.toLowerCase()];
+      const data = (await response.json()) as Record<string, Record<string, unknown>>;
+      const rate = data?.[fromId]?.[toId.toLowerCase()];
 
-      if (rate == null) {
-        throw new Error(`No rate data returned for ${from}/${to}`);
+      if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+        throw new Error(`Invalid rate data returned for ${from}/${to}`);
       }
 
       return rate;
@@ -198,19 +198,26 @@ class ExchangeRateManager {
     const cacheKey = this.getCacheKey(fromUpper, toUpper);
     const cached = this.cache.get(cacheKey);
 
-    // 1. Return valid cache hit
-    if (cached && cached.expiresAt > Date.now()) {
+    // 1. Return valid cache hit; evict expired entries so stale quotes are never served
+    if (cached) {
+      if (cached.expiresAt > Date.now()) {
+        logger.debug(
+          { from: fromUpper, to: toUpper, source: 'cache' },
+          'Returning cached exchange rate'
+        );
+        return {
+          from: cached.from,
+          to: cached.to,
+          rate: cached.rate,
+          timestamp: cached.timestamp,
+          source: 'cache',
+        };
+      }
+      this.cache.delete(cacheKey);
       logger.debug(
-        { from: fromUpper, to: toUpper, source: 'cache' },
-        'Returning cached exchange rate'
+        { from: fromUpper, to: toUpper },
+        'Evicted expired exchange rate cache entry'
       );
-      return {
-        from: cached.from,
-        to: cached.to,
-        rate: cached.rate,
-        timestamp: cached.timestamp,
-        source: 'cache',
-      };
     }
 
     // 2. Fetch from live API
@@ -231,7 +238,8 @@ class ExchangeRateManager {
         source: 'coingecko',
       };
     } catch (fetchError) {
-      // 3. Fall back to hardcoded rates
+      // 3. Fall back to hardcoded rates only — never serve an expired cached quote
+      this.cache.delete(cacheKey);
       const fallbackRate = FALLBACK_RATES[fromUpper]?.[toUpper];
       if (fallbackRate !== undefined) {
         logger.warn(
@@ -325,7 +333,13 @@ class ExchangeRateManager {
     const cacheKey = this.getCacheKey(from, to);
     this.cache.delete(cacheKey);
     logger.info({ from, to }, 'Refreshing exchange rate (cache evicted)');
-    return this.getExchangeRate(from, to);
+    try {
+      return await this.getExchangeRate(from, to);
+    } catch (error) {
+      // Ensure a failed refresh never leaves a stale entry behind
+      this.cache.delete(cacheKey);
+      throw error;
+    }
   }
 
   /**
@@ -344,7 +358,10 @@ class ExchangeRateManager {
     const results = await Promise.allSettled(
       pairs.map((pair) => {
         const [from, to] = pair.split('/');
-        return this.refreshRate(from, to);
+        return this.refreshRate(from, to).catch((error) => {
+          this.cache.delete(pair);
+          throw error;
+        });
       })
     );
 

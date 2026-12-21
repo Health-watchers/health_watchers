@@ -2,7 +2,9 @@ import { Request, Response, NextFunction } from 'express';
 import type { RequestHandler } from 'express';
 import { ZodError, ZodSchema } from 'zod';
 import { ApiErrorCode } from '@health-watchers/types';
+import { sendApiError } from '../utils/api-response';
 import logger from '../utils/logger';
+import { setRequestQuery } from './mongo-sanitize.middleware';
 
 interface ValidateOptions {
   body?: ZodSchema;
@@ -53,13 +55,14 @@ export function validateRequest(schemas: ValidateOptions): RequestHandler {
           validationLogMessage(source)
         );
 
-        res.status(400).json({
-          error: 'ValidationError',
-          code: ApiErrorCode.VALIDATION_ERROR,
-          message: validationMessage(source),
-          details,
-          requestId: req.requestId,
-        });
+        sendApiError(
+          res,
+          400,
+          'ValidationError',
+          ApiErrorCode.VALIDATION_ERROR,
+          validationMessage(source),
+          { details, requestId: req.requestId }
+        );
         return false;
       }
 
@@ -69,7 +72,12 @@ export function validateRequest(schemas: ValidateOptions): RequestHandler {
 
     if (!validatePart('body', req.body, (data) => (req.body = data))) return;
     if (!validatePart('params', req.params, (data) => Object.assign(req.params, data))) return;
-    if (!validatePart('query', req.query, (data) => Object.assign(req.query, data))) return;
+    if (
+      !validatePart('query', req.query, (data) =>
+        setRequestQuery(req, { ...req.query, ...(data as Record<string, unknown>) })
+      )
+    )
+      return;
 
     return next();
   };

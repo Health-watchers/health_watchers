@@ -1222,6 +1222,35 @@ kubectl --context hw-us-west-2 logs -n production deployment/api --tail=100 | gr
 **Drills:** run `./scripts/dr/dr-drill.sh` quarterly in staging to validate
 the runbook. Record the measured RTO/RPO in the DR plan.
 
+## Rollback Dry-Run Verification
+
+Before production is activated, `scripts/deploy/rollback-dry-run.js` proves a failed release can be undone.
+It runs automatically in `deploy.yml` (before any image is updated) and offline on every PR
+(`Infrastructure Validation` → *Rollback readiness*). It is read-only: only `kubectl get`,
+`kubectl rollout history`, `kubectl rollout undo --dry-run=server`, `helm history` and
+`helm rollback --dry-run` are issued.
+
+```bash
+npm run verify:rollback -- --namespace health-watchers --deployments api,web,stellar-service
+npm run verify:rollback -- --skip-cluster                       # migrations/flags only, no cluster needed
+npm run verify:rollback -- --helm-release health-watchers       # also dry-run a Helm rollback
+```
+
+| Area | Check | Blocking codes |
+| --- | --- | --- |
+| Rollback targets | A previous revision is retained, pinned (not `:latest`) and differs from live; the API server accepts the undo | `NO_ROLLBACK_TARGET`, `NO_HISTORY_RETAINED`, `UNPINNED_TARGET_IMAGE`, `UNDO_DRY_RUN_FAILED`, `TARGET_UNREADABLE` |
+| Migrations | Every file in `apps/api/src/migrations` is timestamp-named and exports a non-empty, non-throwing `down` (`--since <migration>` limits this to migrations newer than the rollback target) | `NO_DOWN`, `IRREVERSIBLE_DOWN`, `BAD_MIGRATION_NAME` (`EMPTY_DOWN` warns) |
+| Feature flags | With `--flags-file <snapshot.json> --new-flags a,b`: each new flag exists, defaults to `false` and is not already at 100%, so rollback can be a flag flip | `FLAG_MISSING`, `FLAG_FAILS_OPEN`, `FLAG_ALREADY_FULL` |
+
+Notes:
+
+- Export the flag snapshot with `GET /api/v1/feature-flags` (array or `{ "flags": [...] }`). Clinic overrides are
+  counted in the report but clinic IDs are never printed, so the output is safe to attach to a ticket.
+- For the very first production deploy there is no previous revision; run the workflow with
+  `first_deploy: true` (or pass `--first-deploy`) to downgrade `NO_ROLLBACK_TARGET` to a warning.
+- Exit code `0` = ready to activate, `1` = blocking findings, `2` = usage error. `--format json|markdown` and
+  `--output <file>` are available for CI artifacts.
+
 ## Health Checks
 
 ### API Health Endpoint

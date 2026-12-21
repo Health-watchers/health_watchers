@@ -1,5 +1,94 @@
 import logger from '../utils/logger';
 
+/**
+ * Raised when an identifier used to build a Redis key is missing, malformed, or
+ * otherwise unsafe. Callers must treat this as a client error (never retry with
+ * the raw value) so that tenant isolation cannot be bypassed.
+ */
+export class InvalidRateLimitKeyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidRateLimitKeyError';
+  }
+}
+
+export interface RateLimitKeyScope {
+  /** Clinic (tenant) identifier. Required for tenant-scoped keys. */
+  clinicId?: string;
+  /** Role identifier, when the limit applies to a specific role. */
+  role?: string;
+  /** User identifier, when the limit applies to a specific user. */
+  userId?: string;
+  /** Client IP address, when the limit applies to an anonymous caller. */
+  ip?: string;
+}
+
+const MAX_IDENTIFIER_LENGTH = 128;
+// Only allow a conservative, URL/key-safe character set. Anything else (colons,
+// whitespace, wildcards, control characters) could collide with key separators
+// or be used for cache eviction/scanning patterns.
+const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9._@-]+$/;
+
+function assertSafeIdentifier(name: string, value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new InvalidRateLimitKeyError(`Rate limit key identifier "${name}" must be a string`);
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    throw new InvalidRateLimitKeyError(`Rate limit key identifier "${name}" must not be empty`);
+  }
+  if (trimmed.length > MAX_IDENTIFIER_LENGTH) {
+    throw new InvalidRateLimitKeyError(
+      `Rate limit key identifier "${name}" exceeds maximum length of ${MAX_IDENTIFIER_LENGTH}`
+    );
+  }
+  if (!SAFE_IDENTIFIER_PATTERN.test(trimmed)) {
+    throw new InvalidRateLimitKeyError(
+      `Rate limit key identifier "${name}" contains unsupported characters`
+    );
+  }
+  return trimmed;
+}
+
+/**
+ * Builds a namespaced, collision-resistant Redis key from validated identifiers.
+ * Raw identifiers are never embedded directly: each segment is validated and
+ * prefixed so that clinic/role/user scopes cannot be confused with one another.
+ */
+export function buildRateLimitKey(
+  namespace: string,
+  scope: RateLimitKeyScope,
+  suffix?: string
+): string {
+  const safeNamespace = assertSafeIdentifier('namespace', namespace);
+  const segments: string[] = ['rl', safeNamespace];
+
+  if (scope.clinicId !== undefined) {
+    segments.push(`clinic:${assertSafeIdentifier('clinicId', scope.clinicId)}`);
+  }
+  if (scope.role !== undefined) {
+    segments.push(`role:${assertSafeIdentifier('role', scope.role)}`);
+  }
+  if (scope.userId !== undefined) {
+    segments.push(`user:${assertSafeIdentifier('userId', scope.userId)}`);
+  }
+  if (scope.ip !== undefined) {
+    segments.push(`ip:${assertSafeIdentifier('ip', scope.ip)}`);
+  }
+
+  if (segments.length === 2) {
+    throw new InvalidRateLimitKeyError(
+      'Rate limit key scope must include at least one of clinicId, role, userId, or ip'
+    );
+  }
+
+  if (suffix !== undefined) {
+    segments.push(assertSafeIdentifier('suffix', suffix));
+  }
+
+  return segments.join(':');
+}
+
 export enum SubscriptionTier {
   FREE = 'free',
   BASIC = 'basic',
@@ -78,6 +167,7 @@ export class AdvancedRateLimitingService {
     resetTime: number;
     reason?: string;
   }> {
+    const safeKey = assertSafeIdentifier('key', key);
     const config = this.getTierConfig(tier);
     const limit =
       limitType === 'minute'
@@ -89,12 +179,12 @@ export class AdvancedRateLimitingService {
     const now = Date.now();
     const windowMs = limitType === 'minute' ? 60000 : limitType === 'hour' ? 3600000 : 86400000;
 
-    const current = this.requestCounts.get(key) || { timestamp: now, count: 0 };
+    const current = this.requestCounts.get(safeKey) || { timestamp: now, count: 0 };
 
     if (now - current.timestamp > windowMs) {
       current.timestamp = now;
       current.count = 1;
-      this.requestCounts.set(key, current);
+      this.requestCounts.set(safeKey, current);
       return {
         allowed: true,
         remaining: limit - 1,
@@ -112,7 +202,7 @@ export class AdvancedRateLimitingService {
     }
 
     current.count++;
-    this.requestCounts.set(key, current);
+    this.requestCounts.set(safeKey, current);
 
     return {
       allowed: true,
@@ -130,6 +220,8 @@ export class AdvancedRateLimitingService {
     adjustedLimit: number;
     reason?: string;
   }> {
+    assertSafeIdentifier('key', key);
+
     // Reduce limit if error rate is high
     if (errorRate > 0.5) {
       const adjustedLimit = Math.ceil(baseLimit * 0.5);
@@ -163,8 +255,9 @@ export class AdvancedRateLimitingService {
     allowed: boolean;
     burstRemaining: number;
   }> {
+    const safeKey = assertSafeIdentifier('key', key);
     const config = this.getTierConfig(tier);
-    const burstKey = `burst:${key}`;
+    const burstKey = buildRateLimitKey('burst', { userId: safeKey });
     const current = this.requestCounts.get(burstKey) || { timestamp: Date.now(), count: 0 };
     const now = Date.now();
 
@@ -187,7 +280,7 @@ export class AdvancedRateLimitingService {
   }
 
   recordViolation(violation: RateLimitViolation): void {
-    const key = violation.userId || violation.ip;
+    const key = this.resolveViolationKey(violation);
     const violations = this.violations.get(key) || [];
     violations.push(violation);
 
@@ -199,8 +292,7 @@ export class AdvancedRateLimitingService {
     this.violations.set(key, violations);
     logger.warn(
       {
-        userId: violation.userId,
-        ip: violation.ip,
+        key,
         endpoint: violation.endpoint,
         limitType: violation.limitType,
       },
@@ -209,9 +301,22 @@ export class AdvancedRateLimitingService {
   }
 
   getViolations(key: string, hoursBack: number = 24): RateLimitViolation[] {
-    const violations = this.violations.get(key) || [];
+    const safeKey = assertSafeIdentifier('key', key);
+    const violations = this.violations.get(safeKey) || [];
     const cutoff = new Date(Date.now() - hoursBack * 60 * 60 * 1000);
     return violations.filter((v) => v.timestamp >= cutoff);
+  }
+
+  private resolveViolationKey(violation: RateLimitViolation): string {
+    if (violation.userId !== undefined) {
+      return buildRateLimitKey('violation', { userId: violation.userId });
+    }
+    if (violation.ip !== undefined) {
+      return buildRateLimitKey('violation', { ip: violation.ip });
+    }
+    throw new InvalidRateLimitKeyError(
+      'Rate limit violation must include a valid userId or ip identifier'
+    );
   }
 
   getBypassList(): Set<string> {
@@ -221,7 +326,8 @@ export class AdvancedRateLimitingService {
   }
 
   async isInternalService(key: string): Promise<boolean> {
-    return this.getBypassList().has(key);
+    const safeKey = assertSafeIdentifier('key', key);
+    return this.getBypassList().has(safeKey);
   }
 
   resetCounters(): void {

@@ -1,5 +1,9 @@
-import mongoose, { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { StaffScheduleModel, IStaffSchedule, RecurrenceType } from './models/staff-schedule.model';
+import {
+  getWallClockInTimeZone,
+  resolveClinicTimeZone,
+} from '../appointments/timezone.utils';
 
 /**
  * Helper to convert HH:mm string to minutes since midnight
@@ -133,21 +137,29 @@ export function isScheduleInDateRange(
 }
 
 /**
- * Check if a staff member is available at a specific time
+ * Check if a staff member is available at a specific time, evaluated in the
+ * clinic's IANA timezone so DST transitions do not shift working hours.
  */
 export async function isStaffAvailable(
   userId: string,
   clinicId: string,
   dateTime: Date,
-  durationMinutes: number = 30
+  durationMinutes: number = 30,
+  timeZone?: string
 ): Promise<boolean> {
   const date = new Date(dateTime);
-  const dayOfWeek = date.getDay();
-  const startTime = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-  const endDate = new Date(date.getTime() + durationMinutes * 60000);
-  const endTime = `${String(endDate.getHours()).padStart(2, '0')}:${String(endDate.getMinutes()).padStart(2, '0')}`;
-  const startMinutes = timeToMinutes(startTime);
-  const endMinutes = timeToMinutes(endTime);
+  const endDate = new Date(date.getTime() + durationMinutes * 60_000);
+  const tz = timeZone ?? (await resolveClinicTimeZone(clinicId));
+
+  const startWall = getWallClockInTimeZone(date, tz);
+  const endWall = getWallClockInTimeZone(endDate, tz);
+  const dayOfWeek = startWall.dayOfWeek;
+  const startMinutes = startWall.minutesOfDay;
+  // If the appointment crosses midnight in the clinic timezone, extend minutes past 1440
+  const endMinutes =
+    endWall.dateKey === startWall.dateKey
+      ? endWall.minutesOfDay
+      : endWall.minutesOfDay + 24 * 60;
 
   const schedules = await StaffScheduleModel.find({
     userId: new Types.ObjectId(userId),
@@ -161,11 +173,8 @@ export async function isStaffAvailable(
     let appliesToDate = false;
 
     if (schedule.recurrence === 'none' && schedule.date) {
-      const scheduleDate = new Date(schedule.date);
-      scheduleDate.setHours(0, 0, 0, 0);
-      const checkDate = new Date(date);
-      checkDate.setHours(0, 0, 0, 0);
-      appliesToDate = scheduleDate.getTime() === checkDate.getTime();
+      const schedWall = getWallClockInTimeZone(new Date(schedule.date), tz);
+      appliesToDate = schedWall.dateKey === startWall.dateKey;
     } else if (schedule.dayOfWeek !== undefined) {
       const startCheck = schedule.createdAt || new Date(0);
       const endCheck = schedule.recurrenceEndDate || new Date(8640000000000000);
@@ -181,16 +190,13 @@ export async function isStaffAvailable(
 
       if (startMinutes >= schedStart && endMinutes <= schedEnd) {
         isAvailable = schedule.isAvailable;
-      } else {
-        // Partial overlap - check if it's outside
-        if (!schedule.isAvailable) {
-          isAvailable = false;
-        }
+      } else if (!schedule.isAvailable && !(endMinutes <= schedStart || startMinutes >= schedEnd)) {
+        isAvailable = false;
       }
     }
   }
 
-  // If no schedules, assume default availability (9-5)
+  // If no schedules, assume default availability (9-5 in clinic timezone)
   if (!hasSchedule) {
     const defaultStart = 9 * 60; // 09:00
     const defaultEnd = 17 * 60; // 17:00

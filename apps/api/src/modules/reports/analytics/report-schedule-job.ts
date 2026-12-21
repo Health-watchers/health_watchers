@@ -8,18 +8,28 @@
  * instances never double-run the same schedule.
  */
 
+import { randomUUID } from 'crypto';
 import logger from '../../../utils/logger';
 import { createNotification } from '../../notifications/notification.service';
 import {
   ReportScheduleModel,
   ReportRunModel,
+  ReportRunErrorCode,
   computeNextRun,
   type IReportSchedule,
 } from '../models/report-schedule.model';
-import { runQuery, type QueryDefinition } from './query-builder.service';
+import { runQuery, QueryValidationError, type QueryDefinition } from './query-builder.service';
 import { getReportTemplate } from './report-templates';
 
 const BATCH = 20;
+
+/** The schedule's `templateId` no longer resolves to a known report template. */
+class ReportTemplateNotFoundError extends Error {
+  constructor(templateId: string) {
+    super(`Unknown template "${templateId}"`);
+    this.name = 'ReportTemplateNotFoundError';
+  }
+}
 
 function scheduleToQuery(schedule: IReportSchedule): QueryDefinition {
   const to = new Date();
@@ -28,18 +38,58 @@ function scheduleToQuery(schedule: IReportSchedule): QueryDefinition {
 
   if (schedule.templateId) {
     const template = getReportTemplate(schedule.templateId);
-    if (!template) throw new Error(`Unknown template "${schedule.templateId}"`);
+    if (!template) throw new ReportTemplateNotFoundError(schedule.templateId);
     return { ...template.query, ...window } as QueryDefinition;
   }
   return { ...(schedule.query as object), ...window } as QueryDefinition;
 }
 
+/**
+ * Classify a run failure into a stable {@link ReportRunErrorCode} plus a
+ * message that is safe to surface to API consumers (no PHI from the
+ * underlying query/filter values — only schema field names and fixed,
+ * generic text ever end up here).
+ */
+function classifyRunError(err: unknown): { code: ReportRunErrorCode; message: string } {
+  if (err instanceof ReportTemplateNotFoundError) {
+    return { code: ReportRunErrorCode.TEMPLATE_NOT_FOUND, message: err.message };
+  }
+  if (err instanceof QueryValidationError) {
+    // QueryValidationError messages only ever reference schema field names,
+    // operators, and allow-listed config values (see query-builder.service.ts)
+    // — never actual filter/row values — so it's safe to return verbatim.
+    return { code: ReportRunErrorCode.QUERY_VALIDATION_ERROR, message: err.message };
+  }
+  const mongoErr = err as { codeName?: string; code?: number };
+  if (mongoErr?.codeName === 'MaxTimeMSExpired' || mongoErr?.code === 50) {
+    return {
+      code: ReportRunErrorCode.QUERY_TIMEOUT,
+      message: 'The report query exceeded the time limit and was aborted.',
+    };
+  }
+  // Deliberately generic: an unexpected driver/internal error's own message
+  // is not vetted the way QueryValidationError's is, and could in principle
+  // echo back more of the query than intended. The real error is still
+  // logged server-side (with the traceId) for support/debugging.
+  return {
+    code: ReportRunErrorCode.INTERNAL_ERROR,
+    message: 'An unexpected error occurred while running the report.',
+  };
+}
+
 async function runDueSchedule(schedule: IReportSchedule & { _id: unknown }): Promise<void> {
-  const query = scheduleToQuery(schedule);
-  const to = new Date(query.to as string);
-  const from = new Date(query.from as string);
+  // Derived from schedule.windowDays alone (not the possibly-unbuildable
+  // query), so a window is always available to record on the run even if
+  // scheduleToQuery itself throws (e.g. a since-deleted template).
+  const to = new Date();
+  const from = new Date(to.getTime() - schedule.windowDays * 86400_000);
 
   try {
+    // Previously built before this try block, so a template-not-found error
+    // here propagated out of runDueSchedule uncaught instead of being
+    // recorded as a failed run — fixed as part of #2099 since that failure
+    // mode needs to reach the same classify/record path as any other.
+    const query = scheduleToQuery(schedule);
     const result = await runQuery(query, schedule.clinicId);
 
     await ReportRunModel.create({
@@ -73,14 +123,21 @@ async function runDueSchedule(schedule: IReportSchedule & { _id: unknown }): Pro
       '[report-schedule] run complete'
     );
   } catch (err) {
+    const traceId = randomUUID();
+    const { code, message } = classifyRunError(err);
     await ReportRunModel.create({
       scheduleId: schedule._id,
       clinicId: schedule.clinicId,
       status: 'error',
       window: { from, to },
-      error: err instanceof Error ? err.message : 'Unknown error',
+      error: message,
+      errorCode: code,
+      traceId,
     }).catch(() => undefined);
-    logger.error({ err, scheduleId: String(schedule._id) }, '[report-schedule] run failed');
+    logger.error(
+      { err, scheduleId: String(schedule._id), errorCode: code, traceId },
+      '[report-schedule] run failed'
+    );
   }
 }
 

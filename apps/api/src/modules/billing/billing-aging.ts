@@ -1,3 +1,5 @@
+import { neutralizeCsvFormula } from '@api/utils/csv-formula-guard';
+
 export type AgingOverrideStatus = 'in_dispute' | 'payment_plan' | 'written_off' | null;
 
 export interface AgingEntry {
@@ -139,10 +141,11 @@ export function getEntriesDueForReminder(
 }
 
 function escapeCsvField(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  const safe = neutralizeCsvFormula(value);
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 export function exportAgingReportToCsv(buckets: AgingBucket[]): string {

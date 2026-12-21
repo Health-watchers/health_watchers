@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { Types } from 'mongoose';
+import { z } from 'zod';
 import { AppointmentModel } from './appointment.model';
 import { toAppointmentResponse } from './appointments.transformer';
 import { authenticate } from '@api/middlewares/auth.middleware';
@@ -9,29 +10,178 @@ import {
   updateAppointmentSchema,
   cancelAppointmentSchema,
   listAppointmentsQuerySchema,
+  availabilityQuerySchema,
   appointmentIdParamsSchema,
+  doctorIdParamsSchema,
   videoStartSchema,
 } from './appointments.validation';
-import { withOutboxTransaction } from '../outbox/outbox.service';
+import { withOutboxTransaction, OutboxEventInput } from '../outbox/outbox.service';
+import type { OutboxTarget } from '../outbox/outbox-event.model';
 import { NotificationModel } from '../notifications/notification.model';
 import { notifyNextOnWaitlist } from './waitlist.service';
 import { emitToUser } from '@api/realtime/socket';
 import { isStaffAvailable } from '../schedules/schedules.service';
-import { appointmentStatusEvent } from './appointments.events';
-import { hasConflict } from './appointment.repository';
-import { availabilityRoutes } from './availability.routes';
-import { bulkRoutes } from './bulk.routes';
-import { checkInRoutes } from './check-in.routes';
+import {
+  compareAppointmentInstants,
+  generateDaySlotsInTimeZone,
+  getClinicDayBoundsUtc,
+  isValidIanaTimeZone,
+  resolveClinicTimeZone,
+} from './timezone.utils';
 
 export const appointmentRoutes = Router();
 appointmentRoutes.use(authenticate);
 
-// Sub-resource routers. Mounted before the `/:id` routes so their static
-// prefixes (e.g. `/bulk`, `/check-in/:token`) are not shadowed.
-appointmentRoutes.use('/doctor', availabilityRoutes);
-appointmentRoutes.use('/bulk', bulkRoutes);
-appointmentRoutes.use('/check-in', checkInRoutes);
-=======
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+async function hasConflict(
+  doctorId: string,
+  scheduledAt: Date,
+  duration: number,
+  excludeId?: string,
+  clinicId?: string
+): Promise<boolean> {
+  const proposedEnd = new Date(scheduledAt.getTime() + duration * 60_000);
+
+  // Fetch only scheduled/confirmed appointments for this doctor
+  // that could potentially overlap — we avoid $expr to prevent
+  // user-controlled data from influencing query operators.
+  const filter: Record<string, unknown> = {
+    doctorId: new Types.ObjectId(doctorId),
+    status: { $in: ['scheduled', 'confirmed'] },
+    scheduledAt: { $lt: proposedEnd },
+  };
+
+  if (clinicId) filter.clinicId = clinicId;
+  if (excludeId) filter._id = { $ne: new Types.ObjectId(excludeId) };
+
+  const candidates = await AppointmentModel.find(filter)
+    .select('scheduledAt duration')
+    .lean();
+
+  // Check overlap in JS using UTC epoch instants (DST-invariant)
+  return candidates.some((appt) => {
+    const apptStartMs = new Date(appt.scheduledAt).getTime();
+    const apptEndMs = apptStartMs + appt.duration * 60_000;
+    return apptEndMs > scheduledAt.getTime();
+  });
+}
+
+const STATUS_SOCKET_EVENTS: Record<string, string> = {
+  confirmed: 'appointment:confirmed',
+  cancelled: 'appointment:cancelled',
+  rescheduled: 'appointment:rescheduled',
+  patient_arrived: 'appointment:patient_arrived',
+};
+
+const STATUS_WEBHOOK_EVENTS: Record<string, string> = {
+  scheduled: 'appointment.created',
+  cancelled: 'appointment.cancelled',
+};
+
+/**
+ * Build the outbox event for an appointment status change (#1432): the
+ * Socket.IO updates to the appointment and clinic rooms plus, for creation and
+ * cancellation, the outbound webhook. Returns null when nothing is published.
+ */
+function appointmentStatusEvent(
+  appointmentId: string,
+  status: string,
+  appointment: any,
+  additionalData?: Record<string, unknown>
+): OutboxEventInput | null {
+  const clinicId = String(appointment.clinicId);
+  const targets: OutboxTarget[] = [];
+  const socketEvent = STATUS_SOCKET_EVENTS[status];
+  if (socketEvent) {
+    targets.push(
+      {
+        kind: 'socket',
+        via: 'socket-service',
+        room: 'appointment',
+        id: appointmentId,
+        event: socketEvent,
+        data: { appointment, ...additionalData },
+      },
+      {
+        kind: 'socket',
+        via: 'socket-service',
+        room: 'clinic',
+        id: clinicId,
+        event: socketEvent,
+        data: { appointmentId, appointment, ...additionalData },
+      }
+    );
+  }
+  const webhookEvent = STATUS_WEBHOOK_EVENTS[status];
+  if (webhookEvent) targets.push({ kind: 'webhook', event: webhookEvent });
+  if (targets.length === 0) return null;
+
+  return {
+    type: `appointment.${status}`,
+    aggregateType: 'Appointment',
+    aggregateId: appointmentId,
+    clinicId,
+    payload: { appointmentId, status, appointment, ...additionalData },
+    targets,
+  };
+}
+
+// ── GET /appointments/doctor/:doctorId/availability ───────────────────────────
+appointmentRoutes.get(
+  '/doctor/:doctorId/availability',
+  validateRequest({ params: doctorIdParamsSchema, query: availabilityQuerySchema }),
+  async (req: Request, res: Response) => {
+    try {
+      const { clinicId } = req.user!;
+      const doctorId = req.params.doctorId!;
+      const { date, timezone } = req.query as { date: string; timezone?: string };
+
+      if (timezone && !isValidIanaTimeZone(timezone)) {
+        return res.status(400).json({
+          error: 'BadRequest',
+          message: `Invalid IANA timezone: ${timezone}`,
+        });
+      }
+
+      const resolvedTz = timezone ?? (await resolveClinicTimeZone(clinicId));
+      const dayBounds = getClinicDayBoundsUtc(date, resolvedTz);
+
+      // Query appointments starting before the clinic day's end so appointments
+      // that started before midnight and overlap into the day are caught.
+      const booked = await AppointmentModel.find({
+        clinicId,
+        doctorId: new Types.ObjectId(doctorId),
+        status: { $in: ['scheduled', 'confirmed'] },
+        scheduledAt: { $lt: dayBounds.nextDayStart },
+      })
+        .select('scheduledAt duration')
+        .sort({ scheduledAt: 1 })
+        .lean();
+
+      const candidateSlots = generateDaySlotsInTimeZone(date, resolvedTz, 8, 17, 30);
+      const slots = candidateSlots.map(({ start, end }) => {
+        const slotStartMs = start.getTime();
+        const slotEndMs = end.getTime();
+
+        const occupied = booked.some((appt) => {
+          const apptStartMs = new Date(appt.scheduledAt).getTime();
+          const apptEndMs = apptStartMs + appt.duration * 60_000;
+          return apptStartMs < slotEndMs && apptEndMs > slotStartMs;
+        });
+
+        return {
+          time: start.toISOString(),
+          available: !occupied,
+        };
+      });
+
+      return res.json({ status: 'success', data: slots });
+    } catch (err: any) {
+      return res.status(500).json({ error: 'InternalError', message: err.message });
+    }
+  }
+);
 
 // ── POST /appointments/:id/check-in ───────────────────────────────────────────
 /**
@@ -438,7 +588,7 @@ appointmentRoutes.post(
       const start = new Date(scheduledAt);
       const dur = duration ?? 30;
 
-      if (await hasConflict(doctorId, start, dur)) {
+      if (await hasConflict(doctorId, start, dur, undefined, clinicId)) {
         return res.status(409).json({
           error: 'TimeSlotUnavailable',
           message: 'The doctor already has an appointment during this time slot',
@@ -586,7 +736,7 @@ appointmentRoutes.put(
       const newDuration = duration ?? existing.duration;
       const newDoctorId = String(existing.doctorId);
 
-      if ((scheduledAt || duration) && await hasConflict(newDoctorId, newStart, newDuration, req.params.id)) {
+      if ((scheduledAt || duration) && await hasConflict(newDoctorId, newStart, newDuration, req.params.id, clinicId)) {
         return res.status(409).json({
           error: 'TimeSlotUnavailable',
           message: 'The doctor already has an appointment during this time slot',
@@ -604,14 +754,31 @@ appointmentRoutes.put(
       }
 
       const statusChanged = !!status && status !== existing.status;
-      const rescheduled = !!scheduledAt && newStart.getTime() !== existing.scheduledAt.getTime();
+      const rescheduled =
+        !!scheduledAt && compareAppointmentInstants(newStart, existing.scheduledAt) !== 0;
 
       // The update and its real-time events commit together (#1432).
       // Scoped by clinicId so a cross-tenant id can never be written (#1771).
       const updated = await withOutboxTransaction(async (session, emit) => {
         const doc = await AppointmentModel.findOneAndUpdate(
           { _id: req.params.id, clinicId },
-          { scheduledAt: newStart, duration: newDuration, type, status, chiefComplaint, notes, encounterId },
+          {
+            scheduledAt: newStart,
+            duration: newDuration,
+            type,
+            status,
+            chiefComplaint,
+            notes,
+            encounterId,
+            // #2096 — reminderSent24h/1h are one-shot flags the reminder job
+            // never clears once set. Without resetting them here, a reschedule
+            // whose new time still falls inside the already-fired window
+            // (e.g. moved from 20h out to 23h out, both inside the 24h bucket)
+            // leaves the patient/doctor with no reminder at all for the new
+            // time, since the cron's query only ever looks at the flag, not
+            // whether scheduledAt itself changed since it was set.
+            ...(rescheduled ? { reminderSent24h: false, reminderSent1h: false } : {}),
+          },
           { new: true, runValidators: true, session },
         ).lean();
         if (!doc) return doc;
@@ -1251,7 +1418,7 @@ appointmentRoutes.post(
       }));
 
       if (req.body.dryRun) {
-        const conflicts = await appointmentsBulkService.dryRun(actions);
+        const conflicts = await appointmentsBulkService.dryRun(actions, clinicId);
         return res.json({ dryRun: true, conflicts });
       }
 
@@ -1312,4 +1479,10 @@ appointmentRoutes.post('/check-in/:token', async (req: Request, res: Response) =
         patientId: String(appointment.patientId),
       });
     }
+
+    return res.json({ status: 'success', data: { appointmentId: result.appointmentId } });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'InternalError', message: err.message });
+  }
+});
 

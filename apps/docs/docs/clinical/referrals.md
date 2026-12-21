@@ -23,9 +23,9 @@ Clinic-to-clinic and provider-to-provider referrals with accept/decline, control
 
 `PENDING` → `ACCEPTED` → `SCHEDULED` → `COMPLETED`, plus `DECLINED`, `CANCELLED`, and `EXPIRED`.
 
-### External status transition rules
+### Status transition rules
 
-Status updates received from external providers are validated against the current status before being applied:
+All status updates — whether received from external providers or applied internally (accept, decline, outcome updates) — are validated against the current status before being applied:
 
 | From | Allowed to |
 |------|------------|
@@ -34,7 +34,9 @@ Status updates received from external providers are validated against the curren
 | `SCHEDULED` | `COMPLETED`, `CANCELLED` |
 | `COMPLETED`, `DECLINED`, `CANCELLED`, `EXPIRED` | _(terminal — no transitions)_ |
 
-Invalid transitions are rejected with `409 Conflict` and are not recorded in `statusHistory`. Every accepted transition appends an entry to `statusHistory` with `source: EXTERNAL`.
+Invalid transitions are rejected with `409 Conflict` and are not recorded in `statusHistory`. This applies to both external webhook updates and internal updates: backward transitions (for example `SCHEDULED` → `ACCEPTED`) and skipped transitions (for example `PENDING` → `COMPLETED`) are rejected. Required review steps must occur in order — a referral must be `ACCEPTED` before it can be `SCHEDULED` or `COMPLETED`.
+
+Every accepted transition appends an entry to `statusHistory` with `source: EXTERNAL` (for webhook updates) or `source: INTERNAL` (for in-app updates).
 
 ## Key endpoints
 

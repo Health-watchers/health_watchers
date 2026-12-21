@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
 import { fetchWithAuth } from '@/lib/auth';
+import { webConfig } from '@/lib/config';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? '';
+const API = webConfig.api.url;
 
 export interface WalletBalance {
   publicKey: string;

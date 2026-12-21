@@ -14,9 +14,18 @@
 const PLACEHOLDER = /\{\{\s*([\w.$-]+)\s*\}\}/g;
 const MAX_DEPTH = 10;
 
+// Blocked explicitly, as defense-in-depth beyond the own-property check below:
+// the own-property check already excludes these for any object built from
+// JSON (event context, webhook data), but a template author relying on an
+// inherited object (e.g. passed through from a library) should never be able
+// to walk onto the prototype chain regardless.
+const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function resolvePath(ctx: unknown, path: string): unknown {
   return path.split('.').reduce<unknown>((acc, key) => {
     if (acc == null || typeof acc !== 'object') return undefined;
+    if (BLOCKED_KEYS.has(key)) return undefined;
+    if (!Object.prototype.hasOwnProperty.call(acc, key)) return undefined;
     return (acc as Record<string, unknown>)[key];
   }, ctx);
 }

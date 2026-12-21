@@ -1,36 +1,12 @@
 import dotenv from 'dotenv';
 import path from 'path';
-import { z } from 'zod';
+import { stellarConfigSchema } from './config.schema';
+
+export { stellarConfigSchema } from './config.schema';
 
 if (process.env.NODE_ENV !== 'production') {
   dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 }
-
-// ── Schema ──────────────────────────────────────────────────────────
-
-const stellarConfigSchema = z.object({
-  STELLAR_NETWORK: z.enum(['mainnet', 'testnet']).default('testnet'),
-  MAINNET_CONFIRMED: z
-    .string()
-    .transform((v) => v === 'true')
-    .default('false'),
-  STELLAR_DRY_RUN: z
-    .string()
-    .transform((v) => v === 'true')
-    .default('false'),
-  STELLAR_MAX_TRANSACTION_XLM: z.string().default('1000'),
-  STELLAR_PORT: z.string().optional(),
-  STELLAR_SERVICE_PORT: z.string().optional(),
-  STELLAR_PLATFORM_PUBLIC_KEY: z.string().default(''),
-  STELLAR_SECRET_KEY: z.string().min(1, 'STELLAR_SECRET_KEY is required'),
-  API_URL: z.string().url().default('http://localhost:3000'),
-  STELLAR_SERVICE_SECRET: z.string().min(1, 'STELLAR_SERVICE_SECRET is required'),
-  STELLAR_HORIZON_URLS: z.string().optional(),
-  STELLAR_HORIZON_TIMEOUT_MS: z.string().default('30000'),
-  STELLAR_MAX_RETRIES: z.string().default('3'),
-  STELLAR_RETRY_DELAY_MS: z.string().default('1000'),
-  STELLAR_BATCH_SIZE: z.string().default('50'),
-});
 
 // ── Validation ──────────────────────────────────────────────────────
 
@@ -48,7 +24,9 @@ const cfg = parsed.data;
 
 // Mainnet safety: MAINNET_CONFIRMED must be true when using mainnet Horizon URLs.
 const isMainnet = cfg.STELLAR_NETWORK === 'mainnet';
-const customHorizonUrls = cfg.STELLAR_HORIZON_URLS?.split(',').map((u) => u.trim()).filter(Boolean);
+const customHorizonUrls = cfg.STELLAR_HORIZON_URLS?.split(',')
+  .map((u) => u.trim())
+  .filter(Boolean);
 const usesMainnetHorizon =
   isMainnet && (!customHorizonUrls || customHorizonUrls.some((u) => u.includes('stellar.org')));
 
@@ -62,7 +40,7 @@ if (usesMainnetHorizon && !cfg.MAINNET_CONFIRMED) {
 // ── Exported config ─────────────────────────────────────────────────
 
 function getHorizonUrls(): string[] {
-  if (customHorizonUrls.length > 0) return customHorizonUrls;
+  if (customHorizonUrls && customHorizonUrls.length > 0) return customHorizonUrls;
   if (isMainnet) {
     return ['https://horizon.stellar.org', 'https://horizon.stellar.lobstr.co'];
   }
@@ -70,6 +48,10 @@ function getHorizonUrls(): string[] {
 }
 
 export const stellarConfig = {
+  nodeEnv: cfg.NODE_ENV,
+  serviceName: cfg.SERVICE_NAME,
+  logLevel: cfg.LOG_LEVEL,
+  packageVersion: process.env.npm_package_version ?? '1.0.0',
   network: cfg.STELLAR_NETWORK,
   mainnetConfirmed: cfg.MAINNET_CONFIRMED,
   dryRun: cfg.STELLAR_DRY_RUN,
@@ -85,4 +67,11 @@ export const stellarConfig = {
   maxRetries: parseInt(cfg.STELLAR_MAX_RETRIES, 10),
   retryDelayMs: parseInt(cfg.STELLAR_RETRY_DELAY_MS, 10),
   batchSize: parseInt(cfg.STELLAR_BATCH_SIZE, 10),
+  sorobanRpcUrl: cfg.SOROBAN_RPC_URL ?? '',
+  hotSignerStorageDir: cfg.HOT_SIGNER_STORAGE_DIR,
+  hotSignerRequiredApprovals: Number(cfg.HOT_SIGNER_REQUIRED_APPROVALS),
+  metricsUsername: cfg.METRICS_USERNAME,
+  metricsPassword: cfg.METRICS_PASSWORD ?? '',
+  otelEndpoint: cfg.OTEL_EXPORTER_OTLP_ENDPOINT,
+  otelSamplingRate: cfg.OTEL_SAMPLING_RATE,
 };

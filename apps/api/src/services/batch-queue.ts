@@ -3,7 +3,8 @@ import Redis from 'ioredis';
 import logger from '@api/utils/logger';
 import config from '@packages/config';
 
-const connection = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
+import { env } from '@api/config/env';
+const connection = new Redis(env.REDIS_URL || 'redis://localhost:6379', {
   maxRetriesPerRequest: null,
   enableReadyCheck: false,
 });
@@ -32,6 +33,7 @@ export interface ExportJobResult {
 }
 
 export interface BatchProgress {
+  clinicId?: string;
   total: number;
   processed: number;
   percentage: number;
@@ -207,6 +209,7 @@ export async function addExportJob(data: ExportJobData): Promise<string> {
   });
 
   progressMap.set(job.id!, {
+    clinicId: data.clinicId,
     total: 0,
     processed: 0,
     percentage: 0,

@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import logger from '@api/utils/logger';
 import { BandwidthProfile, TelehealthProvider } from './models/telehealth-session.model';
 
+import { env } from '@api/config/env';
 /**
  * Video-conference provider abstraction (#1249).
  *
@@ -173,10 +174,10 @@ export function setVideoProvider(provider: VideoProvider | null): void {
 export function getVideoProvider(): VideoProvider {
   if (overrideProvider) return overrideProvider;
 
-  const selected = (process.env.TELEHEALTH_VIDEO_PROVIDER ?? 'mock') as TelehealthProvider;
+  const selected = (env.TELEHEALTH_VIDEO_PROVIDER ?? 'mock') as TelehealthProvider;
   switch (selected) {
     case 'twilio':
-      if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_API_KEY_SID) {
+      if (env.TWILIO_ACCOUNT_SID && env.TWILIO_API_KEY_SID) {
         logger.info('[telehealth] using Twilio video provider');
         // A real Twilio adapter would go here; fall back to mock until wired.
         return new UnconfiguredProvider('twilio', 'the Twilio Video SDK adapter');

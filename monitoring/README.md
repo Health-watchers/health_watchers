@@ -170,6 +170,8 @@ Alert rules are split across four files, all loaded by Prometheus:
 > The full, authoritative list of loaded rule files is `rule_files:` in `prometheus.yml`.
 
 Each alert includes a `dashboard` label pointing to the relevant Grafana dashboard UID for quick navigation.
+Correlation dashboard: `grafana/provisioning/dashboards/observability-correlation.json` (uid `hw-observability-correlation`) links request, trace, audit and payment IDs across logs, traces and metrics — see `docs/OBSERVABILITY.md#end-to-end-correlation-dashboard`.
+
 Subsystem dashboard: `grafana/dashboards/notifications-telehealth.json` (uid `hw-notifications-telehealth`).
 On-call rotation and escalation are defined as code under `oncall/` (`rotation.yaml`, `escalation.yaml`).
 

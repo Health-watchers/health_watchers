@@ -1,66 +1,98 @@
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
-import { createClient } from 'redis';
+import { Emitter } from '@socket.io/redis-emitter';
+import IORedis from 'ioredis';
 import { verifyAccessTokenAsync, TokenPayload } from '../modules/auth/token.service';
 import { config } from '@health-watchers/config';
+import { appConfig } from '../config/config.service';
+import { createCorsOriginValidator, parseAllowedOrigins } from '../middlewares/cors.middleware';
 import { CollaborationHandler } from './collaboration.handler';
 import { PresenceHandler } from './presence.handler';
-import { SyncHandler } from './sync.handler';
 import logger from '../utils/logger';
 
+import { env } from '@api/config/env';
 let io: SocketIOServer | null = null;
+let pubClient: IORedis | null = null;
+let subClient: IORedis | null = null;
+let emitterClient: IORedis | null = null;
+let emitter: Emitter | null = null;
 
 interface AuthenticatedSocket extends Socket {
   user: TokenPayload;
 }
 
-export function initSocket(httpServer: HttpServer): SocketIOServer {
-  const allowedOrigins = config.webUrl
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+export interface InitSocketOptions {
+  redisUrl?: string;
+}
 
-  io = new SocketIOServer(httpServer, {
+function createRedisClient(redisUrl: string, label: string): IORedis {
+  const client = new IORedis(redisUrl, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: true,
+  });
+  client.on('error', (err: Error): void => {
+    logger.error({ err: err.message, client: label }, 'Socket.IO Redis client error');
+  });
+  return client;
+}
+
+async function closeRedisClient(client: IORedis | null): Promise<void> {
+  if (!client) return;
+  try {
+    await client.quit();
+  } catch {
+    client.disconnect();
+  }
+}
+
+export function initSocket(
+  httpServer: HttpServer,
+  options?: InitSocketOptions
+): SocketIOServer {
+  const allowedOrigins = parseAllowedOrigins(config.webUrl);
+
+  const server = new SocketIOServer(httpServer, {
     cors: {
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-        return callback(new Error(`Socket.IO CORS: origin '${origin}' not allowed`));
-      },
+      origin: createCorsOriginValidator({ allowedOrigins, source: 'socket' }),
       credentials: true,
     },
     transports: ['websocket', 'polling'],
   });
 
-  // Redis adapter so events fan out across API replicas (Issue #1775)
-  const redisUrl = process.env.REDIS_URL;
+  // Redis adapter so events fan out across API replicas (Issues #1775, #1867)
+  const redisUrl = options?.redisUrl?.trim() || process.env.REDIS_URL?.trim();
   if (redisUrl) {
-    const pubClient = createClient({ url: redisUrl });
-    const subClient = pubClient.duplicate();
-    pubClient.on('error', (err) => logger.error('Socket.IO Redis pub client error', err));
-    subClient.on('error', (err) => logger.error('Socket.IO Redis sub client error', err));
-    Promise.all([pubClient.connect(), subClient.connect()])
-      .then(() => {
-        io!.adapter(createAdapter(pubClient, subClient));
-        logger.info('Socket.IO Redis adapter attached');
-      })
-      .catch((err) => logger.error('Failed to attach Socket.IO Redis adapter', err));
+    pubClient = createRedisClient(redisUrl, 'pub');
+    subClient = pubClient.duplicate();
+    subClient.on('error', (err: Error): void => {
+      logger.error({ err: err.message, client: 'sub' }, 'Socket.IO Redis client error');
+    });
+    server.adapter(createAdapter(pubClient, subClient));
+    logger.info('Socket.IO Redis adapter attached');
   }
 
   // JWT authentication middleware — checks signature, expiry and the denylist
   // so revoked (logged-out) tokens cannot open a realtime channel.
-  io.use(async (socket: Socket, next: (err?: Error) => void) => {
+  server.use(async (socket: Socket, next: (err?: Error) => void): Promise<void> => {
+    const authToken = socket.handshake.auth?.token;
+    const headerAuth = socket.handshake.headers?.authorization;
     const token =
-      socket.handshake.auth?.token ||
-      socket.handshake.headers?.authorization?.replace('Bearer ', '');
+      typeof authToken === 'string' && authToken
+        ? authToken
+        : typeof headerAuth === 'string'
+          ? headerAuth.replace('Bearer ', '')
+          : '';
 
     if (!token) {
-      return next(new Error('Authentication required'));
+      next(new Error('Authentication required'));
+      return;
     }
 
     const payload = await verifyAccessTokenAsync(token);
     if (!payload) {
-      return next(new Error('Invalid or expired token'));
+      next(new Error('Invalid or expired token'));
+      return;
     }
 
     // Attach user info to socket for use in handlers
@@ -68,7 +100,7 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
     next();
   });
 
-  io.on('connection', (socket: Socket) => {
+  server.on('connection', (socket: Socket): void => {
     const user = (socket as AuthenticatedSocket).user;
     const clinicRoom = `clinic:${user.clinicId}`;
     const userRoom = `user:${user.userId}`;
@@ -79,12 +111,12 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
     logger.info(`User connected: ${user.userId} (socket: ${socket.id})`);
 
     // Appointment room handlers (ported from the removed SocketService, Issue #1775)
-    socket.on('join_appointment', (appointmentId: string) => {
+    socket.on('join_appointment', (appointmentId: string): void => {
       if (typeof appointmentId !== 'string' || !appointmentId) return;
       socket.join(`appointment:${appointmentId}`);
     });
 
-    socket.on('leave_appointment', (appointmentId: string) => {
+    socket.on('leave_appointment', (appointmentId: string): void => {
       if (typeof appointmentId !== 'string' || !appointmentId) return;
       socket.leave(`appointment:${appointmentId}`);
     });
@@ -100,14 +132,64 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       user.clinicId
     );
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', (): void => {
       socket.leave(clinicRoom);
       socket.leave(userRoom);
       logger.info(`User disconnected: ${user.userId} (socket: ${socket.id})`);
     });
   });
 
-  return io;
+  io = server;
+  return server;
+}
+
+/**
+ * Initialises a standalone Socket.IO Redis emitter for worker processes that do
+ * not run an HTTP / Socket.IO server (`apps/api/src/worker.ts`).
+ */
+export function initSocketEmitter(redisUrl?: string): Emitter | null {
+  const resolvedUrl =
+    redisUrl?.trim() ||
+    process.env.REDIS_URL?.trim() ||
+    (process.env.NODE_ENV === 'production' ? appConfig.redis.url : '');
+
+  if (!resolvedUrl) {
+    return null;
+  }
+
+  if (emitter) {
+    return emitter;
+  }
+
+  emitterClient = createRedisClient(resolvedUrl, 'emitter');
+  emitter = new Emitter(emitterClient);
+  logger.info('Socket.IO Redis emitter initialized');
+  return emitter;
+}
+
+export async function closeSocket(): Promise<void> {
+  const currentIo = io;
+  const currentPub = pubClient;
+  const currentSub = subClient;
+  const currentEmitterClient = emitterClient;
+
+  io = null;
+  pubClient = null;
+  subClient = null;
+  emitterClient = null;
+  emitter = null;
+
+  if (currentIo) {
+    await new Promise<void>((resolve): void => {
+      currentIo.close((): void => resolve());
+    });
+  }
+
+  await Promise.all([
+    closeRedisClient(currentPub),
+    closeRedisClient(currentSub),
+    closeRedisClient(currentEmitterClient),
+  ]);
 }
 
 export function getIO(): SocketIOServer {
@@ -115,16 +197,22 @@ export function getIO(): SocketIOServer {
   return io;
 }
 
+function getBroadcastTarget(): SocketIOServer | Emitter | null {
+  return io ?? emitter;
+}
+
 /** Emit an event scoped to a specific clinic room */
 export function emitToClinic(clinicId: string, event: string, data: unknown): void {
-  if (!io) return;
-  io.to(`clinic:${clinicId}`).emit(event, data);
+  const target = getBroadcastTarget();
+  if (!target) return;
+  target.to(`clinic:${clinicId}`).emit(event, data);
 }
 
 /** Emit an event scoped to a specific user room */
 export function emitToUser(userId: string, event: string, data: unknown): void {
-  if (!io) return;
-  io.to(`user:${userId}`).emit(event, data);
+  const target = getBroadcastTarget();
+  if (!target) return;
+  target.to(`user:${userId}`).emit(event, data);
 }
 
 /** Emit an event scoped to a specific appointment room */
@@ -133,6 +221,7 @@ export function emitAppointmentUpdate(
   event: string,
   data: unknown
 ): void {
-  if (!io) return;
-  io.to(`appointment:${appointmentId}`).emit(event, data);
+  const target = getBroadcastTarget();
+  if (!target) return;
+  target.to(`appointment:${appointmentId}`).emit(event, data);
 }
