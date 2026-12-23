@@ -9,6 +9,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { PageWrapper, PageHeader, SectionErrorBoundary } from '@/components/ui';
 import { usePaymentAnalytics } from '@/hooks/usePaymentAnalytics';
+import { useAuth } from '@/context/AuthContext';
 import { KpiRow } from '@/components/payments/KpiRow';
 import { DateRangeFilter } from '@/components/payments/DateRangeFilter';
 import { AnalyticsExportButton } from '@/components/payments/AnalyticsExportButton';
@@ -62,9 +63,11 @@ function ErrorBanner({ onRetry }: { onRetry: () => void }) {
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function PaymentAnalyticsClient() {
+  const { user } = useAuth();
   const [clinicId, setClinicId] = useState('');
-  // TODO: derive from auth context – show clinic filter only for SUPER_ADMIN
-  const showClinicFilter = true;
+  
+  // Show clinic filter only for SUPER_ADMIN
+  const showClinicFilter = user?.role === 'SUPER_ADMIN';
 
   const clinicIdOption = clinicId !== '' ? clinicId : undefined;
 
@@ -89,14 +92,16 @@ export default function PaymentAnalyticsClient() {
         <PageHeader title="Payment Analytics" subtitle={`${dateRange.from} → ${dateRange.to}`} />
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Clinic filter (SUPER_ADMIN) */}
-          <input
-            type="text"
-            placeholder="Clinic ID (admin only)"
-            value={clinicId}
-            onChange={(e) => setClinicId(e.target.value)}
-            className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          />
+          {/* Clinic filter (SUPER_ADMIN only) */}
+          {showClinicFilter && (
+            <input
+              type="text"
+              placeholder="Clinic ID (admin only)"
+              value={clinicId}
+              onChange={(e) => setClinicId(e.target.value)}
+              className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          )}
           {/* Date preset */}
           {(['7d', '30d', '90d', '12m'] as const).map((p) => (
             <button

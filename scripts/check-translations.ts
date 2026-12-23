@@ -6,6 +6,9 @@
  * Keys listed in messages/pending-translations.json still carry an English fallback;
  * they are reported but do not fail the check.
  *
+ * Enhancement: Reports translation coverage percentage per locale by detecting values
+ * identical to English. Uses an allow-list for intentional matches (brand names, codes).
+ *
  * To fix drift, run: npx tsx scripts/sync-translations.ts
  */
 import fs from 'fs';
@@ -18,6 +21,34 @@ const MESSAGES_DIR = path.resolve(SCRIPTS_DIR, '../apps/web/messages');
 const PENDING_PATH = path.join(MESSAGES_DIR, 'pending-translations.json');
 const REPORT_PATH = path.resolve(SCRIPTS_DIR, 'translation-report.json');
 const SOURCE_LOCALE = 'en';
+
+/**
+ * Allow-list: keys that legitimately match English across all locales
+ * (brand names, technical codes, proper nouns)
+ */
+const INTENTIONAL_MATCHES = new Set([
+  'nav.appName',
+  'nav.cds',
+  'login.title',
+  'home.title',
+  'wallet.stellar.network',
+  'wallet.stellar.publicKey',
+  'wallet.stellar.privateKey',
+  'wallet.xlm',
+  'wallet.usdc',
+  'wallet.stellar.horizon',
+  'wallet.stellar.soroban',
+  'payments.stellar.memo',
+  'payments.stellar.transactionId',
+  'common.email',
+  'common.ok',
+  'common.id',
+  'common.status',
+  'common.sms',
+  'common.mfa',
+  'common.api',
+  'common.url',
+]);
 
 function flatten(obj: Record<string, unknown>, prefix = ''): Record<string, string> {
   const result: Record<string, string> = {};
@@ -51,11 +82,21 @@ const enKeys = new Set(Object.keys(en));
 
 const report: Record<
   string,
-  { missing: string[]; extra: string[]; empty: string[]; pending: number }
+  {
+    missing: string[];
+    extra: string[];
+    empty: string[];
+    pending: number;
+    identicalToEnglish: number;
+    totalKeys: number;
+    coveragePercent: number;
+  }
 > = {};
 let failed = false;
 
 for (const locale of locales) {
+  if (locale === SOURCE_LOCALE) continue; // Skip English itself
+
   const messages = load(locale);
   const keys = new Set(Object.keys(messages));
 
@@ -64,13 +105,31 @@ for (const locale of locales) {
   const empty = [...keys].filter((k) => messages[k] === '');
   const pendingCount = pending[locale]?.length ?? 0;
 
-  report[locale] = { missing, extra, empty, pending: pendingCount };
+  // Count values identical to English (excluding intentional matches)
+  const identicalToEnglish = [...keys].filter(
+    (k) => enKeys.has(k) && messages[k] === en[k] && !INTENTIONAL_MATCHES.has(k)
+  ).length;
+
+  const totalKeys = keys.size;
+  const translatedKeys = totalKeys - identicalToEnglish;
+  const coveragePercent = totalKeys > 0 ? Math.round((translatedKeys / totalKeys) * 100) : 0;
+
+  report[locale] = {
+    missing,
+    extra,
+    empty,
+    pending: pendingCount,
+    identicalToEnglish,
+    totalKeys,
+    coveragePercent,
+  };
 
   const ok = !missing.length && !extra.length && !empty.length;
   if (!ok) failed = true;
 
   console.log(
-    `${ok ? '✅' : '❌'} ${locale}: ${keys.size} keys` +
+    `${ok ? '✅' : '❌'} ${locale}: ${keys.size} keys, ${coveragePercent}% translated` +
+      (identicalToEnglish > 0 ? ` (${identicalToEnglish} identical to English)` : '') +
       (pendingCount ? ` (${pendingCount} awaiting translation)` : '')
   );
   missing.forEach((k) => console.log(`    - missing: ${k}`));
@@ -80,6 +139,17 @@ for (const locale of locales) {
 
 fs.writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2));
 console.log(`\nReport written to ${REPORT_PATH}`);
+
+// Summary of translation coverage
+console.log('\n📊 Translation Coverage Summary:');
+for (const locale of locales) {
+  if (locale === SOURCE_LOCALE || !report[locale]) continue;
+  const { coveragePercent, identicalToEnglish, totalKeys } = report[locale];
+  const emoji = coveragePercent >= 95 ? '✅' : coveragePercent >= 70 ? '⚠️ ' : '❌';
+  console.log(
+    `${emoji} ${locale}: ${coveragePercent}% (${totalKeys - identicalToEnglish}/${totalKeys} keys)`
+  );
+}
 
 if (failed) {
   console.error(
