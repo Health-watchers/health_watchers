@@ -10,6 +10,7 @@ import { Toaster } from '@/components/ui';
 import { ThemeSync } from '@/components/ThemeSync';
 import { OfflineIndicator } from '@/components/OfflineIndicator';
 import { PWAInit } from '@/components/PWAInit';
+import { WebVitalsReporter } from '@/components/WebVitalsReporter';
 import { SessionTimeoutWarning } from '@/components/SessionTimeoutWarning';
 import { SyncQueueStatus } from '@/components/SyncQueueStatus';
 import { CommandPaletteProvider, CommandPalette } from '@/components/CommandPalette';
@@ -108,6 +109,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <CommandPaletteProvider>
                   <ThemeSync />
                   <PWAInit />
+                  <WebVitalsReporter />
                   <OfflineIndicator />
                   <SessionTimeoutWarning />
                   <GlobalHotkeys />
