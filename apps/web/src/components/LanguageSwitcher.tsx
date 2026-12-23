@@ -5,6 +5,12 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { locales, type Locale } from '../../i18n.config';
 
+/**
+ * Locales below 95% translation coverage are marked as beta.
+ * Update these values after running scripts/check-translations.ts
+ */
+const BETA_LOCALES: ReadonlySet<Locale> = new Set(['ha', 'yo', 'pt'] as const);
+
 export default function LanguageSwitcher({ current }: { current: Locale }) {
   const router = useRouter();
   const t = useTranslations('language');
@@ -36,6 +42,7 @@ export default function LanguageSwitcher({ current }: { current: Locale }) {
         {locales.map((loc) => (
           <option key={loc} value={loc}>
             {t(loc)}
+            {BETA_LOCALES.has(loc) ? ' (beta)' : ''}
           </option>
         ))}
       </select>
