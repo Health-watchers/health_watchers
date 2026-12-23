@@ -4,6 +4,8 @@ export { useEncounters, type Encounter } from './useEncounters';
 export { useEncounter, type EncounterDetails } from './useEncounter';
 export { usePayments, type Payment } from './usePayments';
 export { useStaffList, type StaffFilters } from './useStaff';
+export { usePatient, usePatientSearch } from './usePatients';
+export { useCreateEncounter, useDeleteEncounter } from './useEncounterMutations';
 export { usePatientCommunications, useLogCommunication } from './useCommunications';
 export { usePreAuths, usePreAuth, useCreatePreAuth, useApprovePreAuth } from './usePreAuth';
 

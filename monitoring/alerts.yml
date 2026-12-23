@@ -164,3 +164,20 @@ groups:
           summary: 'Secret rotation metrics are stale'
           description: 'No secret age metrics have been reported for more than 24 hours — the rotation job may be failing'
           runbook: 'monitoring/runbooks/SECRET_ROTATION.md'
+
+  - name: health-watchers-web-vitals
+    interval: 1m
+    rules:
+      # Real-user p75 LCP above the 2.5s "good" threshold on a route (#1812)
+      - alert: WebLCPP75Degraded
+        expr: |
+          histogram_quantile(0.75, sum by (le, route) (rate(web_vitals_timing_ms_bucket{metric="LCP"}[30m]))) > 2500
+        for: 30m
+        labels:
+          severity: warning
+          service: web
+          component: web-vitals
+        annotations:
+          summary: 'p75 LCP above 2.5s on {{ $labels.route }}'
+          description: 'Real-user p75 Largest Contentful Paint on {{ $labels.route }} has been above 2.5s for 30 minutes (current {{ $value | humanize }}ms)'
+          dashboard: 'http://grafana:3100/d/hw-web-vitals'

@@ -9,6 +9,7 @@ import { API_V1 } from '@/lib/api';
 import DosageCalculatorModal from '@/components/encounters/DosageCalculatorModal';
 import DifferentialDiagnosisPanel from '@/components/encounters/DifferentialDiagnosisPanel';
 import { OfflineSync, useOnlineStatus } from '@/lib/offline-sync';
+import { usePatient, usePatientSearch, useCreateEncounter } from '@/lib/queries';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { UnsavedChangesModal } from '@/components/UnsavedChangesModal';
 
@@ -48,9 +49,11 @@ export default function NewEncounterPage() {
 
   // Patient selector
   const [patientQuery, setPatientQuery] = useState('');
-  const [patientHits, setPatientHits] = useState<PatientHit[]>([]);
+  const [debouncedPatientQuery, setDebouncedPatientQuery] = useState('');
+  const patientSearch = usePatientSearch(debouncedPatientQuery);
+  const patientHits = (patientSearch.data ?? []) as PatientHit[];
+  const patientSearching = patientSearch.isFetching;
   const [selectedPatient, setSelectedPatient] = useState<PatientHit | null>(null);
-  const [patientSearching, setPatientSearching] = useState(false);
   const debounceRef = useRef<NodeJS.Timeout>();
 
   const [chiefComplaint, setChiefComplaint] = useState('');
@@ -85,7 +88,10 @@ export default function NewEncounterPage() {
 
   const [aiSuggestions, setAiSuggestions] = useState<AiResponse | null>(null);
   const [fetchingAi, setFetchingAi] = useState(false);
-  const [fullPatient, setFullPatient] = useState<FullPatient | null>(null);
+  const [fullPatientId, setFullPatientId] = useState(prefilledPatientId);
+  const { data: fullPatientData } = usePatient(fullPatientId || undefined);
+  const fullPatient = (fullPatientData ?? null) as FullPatient | null;
+  const createEncounter = useCreateEncounter();
 
   const [prescriptions, setPrescriptions] = useState<PrescriptionRow[]>([]);
   const [dosageModalOpen, setDosageModalOpen] = useState(false);
@@ -121,38 +127,15 @@ export default function NewEncounterPage() {
     );
   };
 
-  const fetchFullPatient = useCallback(async (id: string) => {
-    try {
-      const res = await fetch(`${API_V1}/patients/${id}`);
-      const data = await res.json();
-      if (data.success) setFullPatient(data.data);
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  useState(() => {
-    if (prefilledPatientId) fetchFullPatient(prefilledPatientId);
-  });
+  const fetchFullPatient = useCallback((id: string) => setFullPatientId(id), []);
 
   const searchPatients = useCallback((q: string) => {
     clearTimeout(debounceRef.current);
     if (!q.trim()) {
-      setPatientHits([]);
+      setDebouncedPatientQuery('');
       return;
     }
-    debounceRef.current = setTimeout(async () => {
-      setPatientSearching(true);
-      try {
-        const res = await fetch(`${API_V1}/patients/search?q=${encodeURIComponent(q)}`);
-        const data = await res.json();
-        setPatientHits(data.data ?? []);
-      } catch {
-        setPatientHits([]);
-      } finally {
-        setPatientSearching(false);
-      }
-    }, 300);
+    debounceRef.current = setTimeout(() => setDebouncedPatientQuery(q), 300);
   }, []);
 
   const dxSuggestions =
@@ -263,6 +246,8 @@ export default function NewEncounterPage() {
       if (hr) vs.heartRate = parseFloat(hr);
       if (temp) vs.temperature = parseFloat(toC(temp).toFixed(1));
       if (spo2) vs.oxygenSaturation = parseFloat(spo2);
+      // TODO(#1809): move the AI endpoint into lib/queries; until then this stays a direct call.
+      // eslint-disable-next-line no-restricted-syntax -- ratchet: AI endpoint not yet migrated
       const res = await fetch(`${API_V1.replace('/api/v1', '')}/api/v1/ai/differential-diagnosis`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -347,17 +332,8 @@ export default function NewEncounterPage() {
       }
 
       // ── Online path ─────────────────────────────────────────────────────
-      const res = await fetch(`${API_V1}/encounters`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.message ?? `Error ${res.status}`);
-      }
-      const data = await res.json();
-      const id = data.data?.id ?? data.data?._id;
+      const created = (await createEncounter.mutateAsync(body)) as { id?: string; _id?: string };
+      const id = created?.id ?? created?._id;
       setIsDirty(false);
       router.push(id ? `/encounters/${id}` : '/encounters');
     } catch (err) {
@@ -500,7 +476,7 @@ export default function NewEncounterPage() {
                       onClick={() => {
                         setSelectedPatient(p);
                         fetchFullPatient(p._id);
-                        setPatientHits([]);
+                        setDebouncedPatientQuery('');
                         setPatientQuery('');
                         setIsDirty(true);
                       }}
@@ -508,7 +484,7 @@ export default function NewEncounterPage() {
                         if (e.key === 'Enter') {
                           setSelectedPatient(p);
                           fetchFullPatient(p._id);
-                          setPatientHits([]);
+                          setDebouncedPatientQuery('');
                           setPatientQuery('');
                           setIsDirty(true);
                         }

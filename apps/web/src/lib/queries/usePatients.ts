@@ -43,3 +43,31 @@ export function usePatients(filters: PatientFilters = {}) {
     },
   });
 }
+
+export function usePatient(id: string | undefined) {
+  return useQuery<Patient | null>({
+    queryKey: queryKeys.patients.detail(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: async () => {
+      const res = await fetchWithAuth(`${API_V1}/patients/${id}`);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      return data.data ?? null;
+    },
+  });
+}
+
+/** Debounce-free patient search; pass an already-debounced term. Disabled for blank input. */
+export function usePatientSearch(term: string) {
+  const q = term.trim();
+  return useQuery<Patient[]>({
+    queryKey: queryKeys.patients.list(`search:${q}`),
+    enabled: q.length > 0,
+    queryFn: async () => {
+      const res = await fetchWithAuth(`${API_V1}/patients/search?q=${encodeURIComponent(q)}`);
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      const data = await res.json();
+      return data.data ?? [];
+    },
+  });
+}

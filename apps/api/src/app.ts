@@ -40,6 +40,7 @@ import metricsRouter from './modules/metrics/metrics.routes';
 import logger from './utils/logger';
 import { v2Router } from './routes/v2';
 import { v1Router } from './routes/v1';
+import webVitalsRouter from './routes/web-vitals';
 import { requestAuditMiddleware } from './middlewares/request-audit.middleware';
 import { mutationAuditMiddleware } from './middlewares/mutation-audit.middleware';
 import cookieParser from 'cookie-parser';
@@ -249,6 +250,8 @@ app.use('/api/v1', responseFilterMiddleware);
 // #1794 — v1 keeps its legacy response shapes; normalise them in one place so
 // clients see a single contract while modules migrate to res.ok()/res.fail().
 app.use('/api/v1', v1EnvelopeNormalizer);
+// Public, anonymous telemetry (#1812). Mounted before v1Router; still behind the v1 rate limiter.
+app.use('/api/v1', webVitalsRouter);
 app.use('/api/v1', v1Router);
 
 // ── V2 API Routes (current) ───────────────────────────────────────────────────

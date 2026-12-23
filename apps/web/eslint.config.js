@@ -50,6 +50,35 @@ export default [
     },
   },
   {
+    // Ratchet for #1809: data-loading in migrated feature areas must go through
+    // lib/queries hooks (which use fetchWithAuth / apiV1Fetch). Extend this
+    // `files` list one feature area at a time until it covers src/app and src/components.
+    files: ['src/app/encounters/**/*.tsx', 'src/components/encounters/**/*.tsx'],
+    rules: {
+      // Re-declares the QueryClient guard from the block above, because a later
+      // config object replaces the rule's options rather than merging them.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'CallExpression[callee.name="fetch"]',
+          message:
+            'Use a React Query hook from @/lib/queries (or fetchWithAuth/apiV1Fetch) instead of a raw fetch() call.',
+        },
+        {
+          selector:
+            ':matches(Program > VariableDeclaration > VariableDeclarator, Program > ExportNamedDeclaration > VariableDeclaration > VariableDeclarator) > NewExpression[callee.name="QueryClient"]',
+          message:
+            'Do not instantiate QueryClient at module scope (causes cross-request PHI leaks during SSR). Create it inside a component via useState in QueryProvider.tsx.',
+        },
+        {
+          selector: 'Program > ExpressionStatement > NewExpression[callee.name="QueryClient"]',
+          message:
+            'Do not instantiate QueryClient at module scope (causes cross-request PHI leaks during SSR). Create it inside a component via useState in QueryProvider.tsx.',
+        },
+      ],
+    },
+  },
+  {
     ignores: ['dist/**', 'node_modules/**', '.next/**'],
   },
 ];
