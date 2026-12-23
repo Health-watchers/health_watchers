@@ -11,10 +11,7 @@ import {
 } from '@/components/forms/CreateEncounterForm';
 import { queryKeys } from '@/lib/queryKeys';
 import { useEncounters } from '@/lib/queries/useEncounters';
-import { API_URL } from '@/lib/api';
-import { fetchWithAuth } from '@/lib/auth';
-
-const API = `${API_URL}/api/v1`;
+import { useCreateEncounter, useDeleteEncounter } from '@/lib/queries';
 
 function getEncounterErrorMessage(
   error: unknown,
@@ -57,6 +54,8 @@ export default function EncountersPage() {
   const tStatus = useTranslations('status');
   const format = useFormatter();
   const queryClient = useQueryClient();
+  const createEncounter = useCreateEncounter();
+  const deleteEncounter = useDeleteEncounter();
   const [showForm, setShowForm] = useState(false);
   const [page, setPage] = useState(1);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -65,7 +64,6 @@ export default function EncountersPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; patientName: string } | null>(
     null
   );
-  const [deleting, setDeleting] = useState(false);
 
   const { data, isLoading, error } = useEncounters(page, 20, appliedFilters);
   const encounters = data?.data ?? [];
@@ -74,41 +72,23 @@ export default function EncountersPage() {
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   const handleCreate = async (formData: CreateEncounterData) => {
-    const res = await fetch(`${API}/encounters`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(formData),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.message || `Error ${res.status}`);
-    }
+    // Errors propagate to CreateEncounterForm, which displays them.
+    await createEncounter.mutateAsync(formData);
     setShowForm(false);
     setToast({ message: t('created'), type: 'success' });
-    queryClient.invalidateQueries({ queryKey: queryKeys.encounters.list() });
   };
 
   const handleDeleteEncounter = async () => {
     if (!deleteTarget) return;
-    setDeleting(true);
     try {
-      const res = await fetchWithAuth(`${API}/encounters/${deleteTarget.id}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message ?? `Error ${res.status}`);
-      }
+      await deleteEncounter.mutateAsync(deleteTarget.id);
       setToast({ message: 'Encounter removed successfully.', type: 'success' });
       setDeleteTarget(null);
-      queryClient.invalidateQueries({ queryKey: queryKeys.encounters.list() });
     } catch (error) {
       setToast({
         message: error instanceof Error ? error.message : 'Unable to remove encounter.',
         type: 'error',
       });
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -448,13 +428,13 @@ export default function EncountersPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => {
-          if (!deleting) setDeleteTarget(null);
+          if (!deleteEncounter.isPending) setDeleteTarget(null);
         }}
         onConfirm={handleDeleteEncounter}
         title="Remove encounter"
         confirmLabel="Remove encounter"
         cancelLabel="Cancel"
-        loading={deleting}
+        loading={deleteEncounter.isPending}
         message={
           deleteTarget ? (
             <>
