@@ -246,6 +246,8 @@ export default function NewEncounterPage() {
       if (hr) vs.heartRate = parseFloat(hr);
       if (temp) vs.temperature = parseFloat(toC(temp).toFixed(1));
       if (spo2) vs.oxygenSaturation = parseFloat(spo2);
+      // TODO(#1809): move the AI endpoint into lib/queries; until then this stays a direct call.
+      // eslint-disable-next-line no-restricted-syntax -- ratchet: AI endpoint not yet migrated
       const res = await fetch(`${API_V1.replace('/api/v1', '')}/api/v1/ai/differential-diagnosis`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
