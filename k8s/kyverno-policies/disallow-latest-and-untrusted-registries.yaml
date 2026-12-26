@@ -1,0 +1,56 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-and-untrusted-registries
+  annotations:
+    policies.kyverno.io/title: Disallow Latest Tag and Untrusted Registries
+    policies.kyverno.io/category: Security, Supply Chain
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Ensures all workloads in health-watchers namespaces use immutable image
+      tags or digests (never :latest) and pull images exclusively from approved
+      registries (ghcr.io/health-watchers/* or vetted official base images).
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-latest-tag
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - health-watchers
+                - health-watchers-*
+      validate:
+        message: "Using the ':latest' image tag or an untagged image is not allowed. Pin to an immutable release tag or SHA-256 digest."
+        pattern:
+          spec:
+            =(ephemeralContainers):
+              - image: "!*:latest & *:*"
+            =(initContainers):
+              - image: "!*:latest & *:*"
+            containers:
+              - image: "!*:latest & *:*"
+
+    - name: restrict-image-registries
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - health-watchers
+                - health-watchers-*
+      validate:
+        message: "Images must be pulled from an approved registry (ghcr.io/health-watchers/*, docker.io/library/redis:*, docker.io/library/mongo:*, or gcr.io/distroless/*)."
+        pattern:
+          spec:
+            =(ephemeralContainers):
+              - image: "ghcr.io/health-watchers/* | docker.io/library/redis:* | docker.io/library/mongo:* | gcr.io/distroless/*"
+            =(initContainers):
+              - image: "ghcr.io/health-watchers/* | docker.io/library/redis:* | docker.io/library/mongo:* | gcr.io/distroless/*"
+            containers:
+              - image: "ghcr.io/health-watchers/* | docker.io/library/redis:* | docker.io/library/mongo:* | gcr.io/distroless/*"

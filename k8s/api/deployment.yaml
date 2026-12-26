@@ -31,7 +31,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: api
-          image: ghcr.io/chisom92/health-watchers-api:latest
+          image: ghcr.io/health-watchers/health-watchers-api:v1.0.0
           imagePullPolicy: Always
           ports:
             - name: http

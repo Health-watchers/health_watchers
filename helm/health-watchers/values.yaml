@@ -5,7 +5,7 @@
 
 # Global settings
 global:
-  imageRegistry: "ghcr.io/chisom92"
+  imageRegistry: "ghcr.io/health-watchers"
   imagePullPolicy: Always
   namespace: health-watchers
 
@@ -14,7 +14,7 @@ api:
   enabled: true
   image:
     repository: health-watchers-api
-    tag: "latest"
+    tag: "v1.0.0"
   replicaCount: 2
   resources:
     requests:
@@ -124,7 +124,7 @@ web:
   enabled: true
   image:
     repository: health-watchers-web
-    tag: "latest"
+    tag: "v1.0.0"
   replicaCount: 2
   resources:
     requests:
@@ -169,7 +169,7 @@ stellarService:
   enabled: true
   image:
     repository: health-watchers-stellar-service
-    tag: "latest"
+    tag: "v1.0.0"
   replicaCount: 2
   resources:
     requests:

@@ -1,0 +1,33 @@
+rule_files:
+  - ../rules/alerts-payment-expiration.yml
+  - ../rules/alerts-backup.yml
+  - ../rules/alerts-security.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: PaymentExpirationJobConsecutiveFailures fires on 2+ failures
+    interval: 1m
+    input_series:
+      - series: 'payment_expiration_job_consecutive_failures{job="health-watchers-api"}'
+        values: '0 1 2 2'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PaymentExpirationJobConsecutiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: payments
+              job: health-watchers-api
+            exp_annotations:
+              summary: 'Payment expiration job has failed 2 or more consecutive times'
+
+  - name: PaymentExpirationJobConsecutiveFailures does not fire below threshold
+    interval: 1m
+    input_series:
+      - series: 'payment_expiration_job_consecutive_failures{job="health-watchers-api"}'
+        values: '0 1 1 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PaymentExpirationJobConsecutiveFailures
+        exp_alerts: []

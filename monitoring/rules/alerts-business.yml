@@ -12,6 +12,7 @@ groups:
           team: product
           dashboard: hw-business-kpis
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'No patients created in the last 30 minutes'
           description: >
             The patient creation rate has been zero for 30 minutes.
@@ -28,6 +29,7 @@ groups:
           team: product
           dashboard: hw-business-kpis
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'No encounters created in the last 30 minutes'
           description: >
             The encounter creation rate has been zero for 30 minutes.
@@ -43,6 +45,7 @@ groups:
           team: product
           dashboard: hw-business-kpis
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'No AI requests in the last 15 minutes'
           description: >
             The AI request rate has been zero for 15 minutes.
@@ -58,6 +61,7 @@ groups:
           team: product
           dashboard: hw-business-kpis
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'High subscription limit violations in the last hour'
           description: >
             {{ $value | humanize }} subscription limit violations occurred in the last hour.
@@ -91,6 +95,7 @@ groups:
           team: platform
           dashboard: hw-api-performance
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'High HTTP error rate on API'
           description: 'Error rate is {{ $value | humanizePercentage }} (threshold: 5%)'
 
@@ -106,6 +111,7 @@ groups:
           team: platform
           dashboard: hw-api-performance
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'High p99 latency on API'
           description: 'p99 latency is {{ $value | humanizeDuration }} (threshold: 2s)'
 
@@ -121,6 +127,7 @@ groups:
           team: platform
           dashboard: hw-mongodb
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'MongoDB connection pool utilization high'
           description: 'MongoDB pool utilization has exceeded 80% for more than 2 minutes'
 

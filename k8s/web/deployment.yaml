@@ -32,7 +32,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: web
-          image: ghcr.io/chisom92/health-watchers-web:latest
+          image: ghcr.io/health-watchers/health-watchers-web:v1.0.0
           imagePullPolicy: Always
           ports:
             - name: http

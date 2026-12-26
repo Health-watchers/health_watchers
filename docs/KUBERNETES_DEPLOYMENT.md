@@ -1,5 +1,7 @@
 # Kubernetes Deployment Configuration
 
+> **Deprecated — Use Helm:** [`helm/health-watchers/`](../helm/health-watchers/) is the single deployment source of truth for Health Watchers on Kubernetes. See the unified [Helm Deployment Guide](./HELM_DEPLOYMENT.md) for installation, `values.schema.json` validation, and environment promotion. This document is retained for cluster add-on reference (Kyverno, cert-manager, External Secrets).
+
 This document provides comprehensive information about deploying Health Watchers to Kubernetes clusters.
 
 ## Overview

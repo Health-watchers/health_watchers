@@ -94,7 +94,7 @@ spec:
             runAsUser: 1000
           containers:
             - name: backup
-              image: ghcr.io/chisom92/health-watchers-api:latest
+              image: ghcr.io/health-watchers/health-watchers-api:v1.0.0
               command: ["bash", "scripts/backup/backup-scheduler.sh", "--mode", "full"]
               env:
                 - name: BACKUP_MODE
@@ -145,7 +145,7 @@ spec:
             runAsUser: 1000
           containers:
             - name: backup
-              image: ghcr.io/chisom92/health-watchers-api:latest
+              image: ghcr.io/health-watchers/health-watchers-api:v1.0.0
               command: ["bash", "scripts/backup/backup-scheduler.sh", "--mode", "incremental"]
               env:
                 - name: BACKUP_MODE
@@ -195,7 +195,7 @@ spec:
           serviceAccountName: health-watchers-api
           containers:
             - name: dr-drill
-              image: ghcr.io/chisom92/health-watchers-api:latest
+              image: ghcr.io/health-watchers/health-watchers-api:v1.0.0
               command: ["bash", "scripts/dr/dr-drill.sh", "--scope", "$(DR_TEST_SCOPE)"]
               envFrom:
                 - configMapRef:
@@ -236,7 +236,7 @@ spec:
           serviceAccountName: health-watchers-api
           containers:
             - name: cost-report
-              image: ghcr.io/chisom92/health-watchers-api:latest
+              image: ghcr.io/health-watchers/health-watchers-api:v1.0.0
               command: ["bash", "scripts/backup/backup-cost-report.sh"]
               envFrom:
                 - configMapRef:

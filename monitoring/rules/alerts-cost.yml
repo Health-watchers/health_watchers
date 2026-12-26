@@ -15,6 +15,7 @@ groups:
           team: platform
           dashboard: hw-cost
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: '{{ $labels.env }} at {{ $value | humanizePercentage }} of monthly budget'
           description: 'Month-to-date spend for {{ $labels.env }} has passed 80% of budget.'
 
@@ -27,6 +28,7 @@ groups:
           team: platform
           dashboard: hw-cost
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: '{{ $labels.env }} has EXCEEDED its monthly budget'
           description: >
             Non-prod environments auto-throttle at this point (ops/cost/budgets.json).
@@ -39,6 +41,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Forecast month-end spend exceeds the account guardrail'
 
       # ── Utilization / right-sizing ──────────────────────────────────────
@@ -50,6 +53,7 @@ groups:
           team: platform
           dashboard: hw-cost
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Node CPU utilization {{ $value | humanizePercentage }} (< 80% target)'
           description: >
             Nodes are under-packed. Check Karpenter consolidation
@@ -62,6 +66,7 @@ groups:
           severity: info
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: '{{ $labels.scope }} using < 35% of its {{ $labels.resource }} request for 24h'
           description: 'Right-sizing candidate — run scripts/cost/rightsizing-recommendations.sh.'
 
@@ -74,6 +79,7 @@ groups:
           severity: info
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Cluster CPU requests are < 50% of allocatable'
           description: 'Room to scale in the node count or lower requests.'
 
@@ -85,6 +91,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Savings Plan utilization {{ $value }}% (< 95%)'
           description: 'Paying for committed capacity that is not being used. Do not buy more; review ops/cost/reserved-capacity-plan.md.'
 
@@ -95,6 +102,7 @@ groups:
           severity: info
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Only {{ $value }}% of eligible compute is covered by a commitment'
           description: 'On-demand spend that could be discounted. Consider one more Savings Plan tranche.'
 
@@ -105,6 +113,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'A Savings Plan expires in {{ $value }} days'
 
       # ── Waste signals ──────────────────────────────────────────────────
@@ -115,6 +124,7 @@ groups:
           severity: info
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: '{{ $value }} unused cloud resources detected'
           description: 'Review the latest scripts/cost/cleanup-unused-resources.sh report and approve an --apply run.'
 
@@ -126,6 +136,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'High spot interruption rate'
           description: >
             Spot reclaims are frequent — diversify instance types in the spot

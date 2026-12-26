@@ -34,6 +34,7 @@ groups:
           team: platform
           dashboard: hw-api-performance
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'Slow error-budget burn on the API'
           description: '30m and 6h error ratios exceed the slow-burn threshold for the 99% SLO.'
 
@@ -46,6 +47,7 @@ groups:
           team: platform
           dashboard: hw-api-performance
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'API p99 latency over the 1.5s SLO for 10m'
           description: 'p99 is {{ $value | humanizeDuration }}.'
 
@@ -57,6 +59,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'Node event-loop p99 lag > 200ms'
           description: >
             The API event loop is blocked ({{ $value | humanizeDuration }} p99).
@@ -71,6 +74,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'API heap usage above 90%'
 
   - name: application-subsystems
@@ -88,6 +92,7 @@ groups:
           team: platform
           dashboard: hw-notifications-telehealth
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'Notification delivery failure rate over 10%'
           description: >
             {{ $value | humanizePercentage }} of notification deliveries failed
@@ -102,6 +107,7 @@ groups:
           team: platform
           dashboard: hw-notifications-telehealth
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'Notification retry queue backing up ({{ $value }} pending)'
           description: 'The dispatch worker is not draining scheduled/retry deliveries fast enough.'
 
@@ -114,6 +120,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'Every notification is being skipped — no channel is configured'
           description: 'No provider adapter reported itself configured; users are receiving nothing.'
 
@@ -127,6 +134,7 @@ groups:
           team: product
           dashboard: hw-notifications-telehealth
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'Unusual number of recording-consent denials in the last hour'
 
       - alert: TelehealthActiveSessionsStuck
@@ -139,6 +147,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_ERROR_RATE.md"
           summary: 'Active telehealth sessions gauge is stuck'
           description: >
             {{ $value }} sessions show active but none have started or ended in 2h —

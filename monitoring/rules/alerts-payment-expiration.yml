@@ -45,6 +45,7 @@ groups:
           severity: warning
           team: payments
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/STELLAR_KEYPAIR_DECRYPTION_FAILURE.md"
           summary: 'Payment expiration job error rate is non-zero over the last 15 minutes'
           description: >
             Errors have been observed in the payment expiration job over the
