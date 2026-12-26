@@ -74,6 +74,7 @@ groups:
           team: platform
           dashboard: hw-backup-dr
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Last {{ $labels.kind }} backup run reported failure'
           description: 'backup-scheduler.sh exited non-zero for the {{ $labels.kind }} run.'
 
@@ -126,6 +127,7 @@ groups:
           team: platform
           dashboard: hw-backup-dr
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Post-backup checksum verification FAILED'
           description: >
             verify-backup-checksum.sh could not download, decrypt or structurally
@@ -138,6 +140,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Backup checksum verification has not run in 48h'
 
       # ── Monthly DR test — "recovery tested monthly" ────────────────────
@@ -149,6 +152,7 @@ groups:
           team: platform
           dashboard: hw-backup-dr
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Monthly DR restore drill has not run in > 36 days'
           description: 'The mongodb-restore-drill CronJob has not produced a fresh RTO result.'
 
@@ -160,6 +164,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'GFS retention has not run in 48h — storage may be growing unbounded'
 
       - alert: BackupStorageCostSpike
@@ -172,6 +177,7 @@ groups:
           team: platform
           dashboard: hw-backup-dr
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Estimated backup storage cost is 50% above the 30-day average'
           description: >
             Estimated ${{ $value | humanize }}/mo. Check for a retention failure,

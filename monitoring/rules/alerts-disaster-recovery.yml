@@ -24,6 +24,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'DR-region oplog copy is stale'
           description: 'Cross-region replication lag for continuous backups exceeds 3x RPO.'
 
@@ -34,6 +35,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'MongoDB replica-set lag {{ $value }}s exceeds RPO'
           description: 'A secondary is behind the primary by more than the RPO target.'
 
@@ -45,6 +47,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'No successful full backup in ~25h'
           description: 'The daily full backup has not completed. Investigate scripts/backup-mongodb.sh / backup workflow.'
 
@@ -55,6 +58,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: '{{ $value }} backup object(s) differ between regions'
           description: >
             ops/backup/geo-redundant-backup.sh found objects whose DR-region copy
@@ -67,6 +71,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Cross-region backup replication lag > 1h'
 
       - alert: BackupVerificationStale
@@ -76,6 +81,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Backup verification has not succeeded in 8 days'
           description: 'The weekly restore-and-verify job is overdue. Backups may be unrestorable.'
 
@@ -88,6 +94,7 @@ groups:
           team: platform
           dashboard: hw-dr
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'Measured RTO for {{ $labels.component }} exceeds target'
           description: >
             The last RTO test for {{ $labels.component }} took
@@ -101,6 +108,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: 'No DR drill / restore test in 40 days'
           description: 'The monthly DR drill has not run. Trigger the dr-drill workflow.'
 
@@ -111,5 +119,6 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md"
           summary: '{{ $value }} data-integrity check(s) failing on {{ $labels.db }}'
           description: 'scripts/dr/verify-data-integrity.sh reported failures — possible corruption or bad restore.'

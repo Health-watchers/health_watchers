@@ -1,0 +1,17 @@
+{{- if and .Values.monitoring .Values.monitoring.prometheusRules .Values.monitoring.prometheusRules.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "health-watchers.fullname" . }}-alerts
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "health-watchers.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRules.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    {{- with .Values.monitoring.prometheusRules.groups }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

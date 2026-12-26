@@ -48,6 +48,7 @@ groups:
           team: payments
           dashboard: hw-stellar-payments
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/STELLAR_KEYPAIR_DECRYPTION_FAILURE.md"
           summary: 'Payment expiration job error rate is non-zero over the last 15 minutes'
           description: >
             Errors have been observed in the payment expiration job over the
@@ -81,6 +82,7 @@ groups:
           team: payments
           dashboard: hw-stellar-payments
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/STELLAR_KEYPAIR_DECRYPTION_FAILURE.md"
           summary: 'Payment success rate below 95%'
           description: >
             Payment success rate is {{ $value | humanizePercentage }} (threshold: 95%).
@@ -99,6 +101,7 @@ groups:
           team: payments
           dashboard: hw-stellar-payments
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/STELLAR_KEYPAIR_DECRYPTION_FAILURE.md"
           summary: 'High error rate on Stellar service'
           description: 'Stellar service error rate is {{ $value | humanizePercentage }} (threshold: 5%)'
 
@@ -114,5 +117,6 @@ groups:
           team: payments
           dashboard: hw-stellar-payments
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/STELLAR_KEYPAIR_DECRYPTION_FAILURE.md"
           summary: 'High p99 latency on Stellar service'
           description: 'Stellar service p99 latency is {{ $value | humanizeDuration }} (threshold: 5s)'

@@ -81,7 +81,7 @@ Global configuration applicable to all services:
 
 ```yaml
 global:
-  imageRegistry: ghcr.io/chisom92  # Container registry
+  imageRegistry: ghcr.io/health-watchers  # Container registry
   imagePullPolicy: Always           # Image pull policy
   namespace: health-watchers        # Kubernetes namespace
 ```

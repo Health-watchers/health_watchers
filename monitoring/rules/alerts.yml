@@ -10,6 +10,7 @@ groups:
           severity: critical
           service: api
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Health Watchers API is down'
           description: 'The API has been unreachable for more than 1 minute'
           runbook: 'monitoring/runbooks/API_DOWN.md'
@@ -23,6 +24,7 @@ groups:
           severity: critical
           service: stellar
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Stellar service is down'
           description: 'The Stellar service has been unreachable for more than 1 minute'
           runbook: 'monitoring/runbooks/API_DOWN.md'
@@ -40,6 +42,7 @@ groups:
           severity: warning
           service: api
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'High HTTP error rate on {{ $labels.job }}'
           description: 'Error rate is {{ $value | humanizePercentage }} (threshold: 5%)'
           runbook: 'monitoring/runbooks/HIGH_ERROR_RATE.md'
@@ -56,6 +59,7 @@ groups:
           severity: warning
           service: api
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'High p99 latency on {{ $labels.job }}'
           description: 'p99 latency is {{ $value | humanizeDuration }} (threshold: 2s)'
           runbook: 'monitoring/runbooks/HIGH_LATENCY.md'
@@ -77,6 +81,7 @@ groups:
           service: mongodb
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'MongoDB connection pool utilization is high'
           description: 'Pool utilization has exceeded 80% for more than 2 minutes'
           runbook: 'monitoring/runbooks/MONGODB_POOL_WAIT_QUEUE.md'
@@ -90,6 +95,7 @@ groups:
           service: mongodb
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'MongoDB connection pool wait queue is non-empty'
           description: 'Requests are waiting for MongoDB connections — pool may be exhausted'
           runbook: 'monitoring/runbooks/MONGODB_POOL_WAIT_QUEUE.md'
@@ -102,6 +108,7 @@ groups:
           severity: critical
           service: stellar
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Stellar keypair decryption failure detected'
           description: 'One or more Stellar keypair decryption failures occurred in the last 5 minutes'
           runbook: 'monitoring/runbooks/STELLAR_KEYPAIR_DECRYPTION_FAILURE.md'
@@ -121,6 +128,7 @@ groups:
           service: secrets
           component: secret-rotation
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Secret {{ $labels.secret_name }} rotation is overdue'
           description: 'Secret {{ $labels.secret_name }} is {{ $value | humanize }} days old and has exceeded its rotation interval'
           runbook: 'monitoring/runbooks/SECRET_ROTATION.md'
@@ -146,6 +154,7 @@ groups:
           service: secrets
           component: secret-rotation
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Secret {{ $labels.secret_name }} is nearing its rotation date'
           description: 'Secret {{ $labels.secret_name }} is {{ $value | humanizePercentage }} through its rotation interval'
           runbook: 'monitoring/runbooks/SECRET_ROTATION.md'
@@ -161,6 +170,7 @@ groups:
           service: secrets
           component: secret-rotation
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'Secret rotation metrics are stale'
           description: 'No secret age metrics have been reported for more than 24 hours — the rotation job may be failing'
           runbook: 'monitoring/runbooks/SECRET_ROTATION.md'
@@ -178,6 +188,7 @@ groups:
           service: web
           component: web-vitals
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/API_DOWN.md"
           summary: 'p75 LCP above 2.5s on {{ $labels.route }}'
           description: 'Real-user p75 Largest Contentful Paint on {{ $labels.route }} has been above 2.5s for 30 minutes (current {{ $value | humanize }}ms)'
           dashboard: 'http://grafana:3100/d/hw-web-vitals'

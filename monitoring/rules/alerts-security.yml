@@ -27,6 +27,7 @@ groups:
           team: security
           dashboard: hw-security
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/SECRETS_MANAGEMENT.md"
           summary: 'High forbidden request rate'
           description: >
             Forbidden (403) rate is {{ $value | humanize }} req/s (threshold: 0.5/s).
@@ -42,6 +43,7 @@ groups:
           team: security
           dashboard: hw-security
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/SECRETS_MANAGEMENT.md"
           summary: 'High rate limit violation rate'
           description: >
             Rate limit violation (429) rate is {{ $value | humanize }} req/s (threshold: 2/s).
@@ -91,6 +93,7 @@ groups:
           team: security
           dashboard: hw-security
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/SECRETS_MANAGEMENT.md"
           summary: 'Subscription limit violations spiking'
           description: >
             Subscription limit violation rate is {{ $value | humanize }} req/s.

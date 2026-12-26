@@ -11,6 +11,7 @@ groups:
           severity: critical
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB Replica Set member is down'
           description: 'One or more members of the replica set {{ $labels.replset }} are not healthy'
           dashboard: 'http://grafana:3100/d/mongodb-replication'
@@ -24,6 +25,7 @@ groups:
           severity: critical
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB Primary is down'
           description: 'The MongoDB replica set primary is unavailable'
           runbook: '/monitoring/runbooks/MONGODB_PRIMARY_DOWN.md'
@@ -37,6 +39,7 @@ groups:
           severity: warning
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB replication lag detected'
           description: 'Secondary {{ $labels.member }} is {{ $value }}s behind primary'
           runbook: '/monitoring/runbooks/MONGODB_REPLICATION_LAG.md'
@@ -50,6 +53,7 @@ groups:
           severity: warning
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB oplog is nearly full'
           description: 'Oplog usage is at {{ $value | humanizePercentage }}'
           runbook: '/monitoring/runbooks/MONGODB_OPLOG_FULL.md'
@@ -63,6 +67,7 @@ groups:
           severity: warning
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB secondary falling behind primary'
           description: 'Secondary {{ $labels.member }} is falling behind - lag increasing at {{ $value }}/s'
           runbook: '/monitoring/runbooks/MONGODB_SECONDARY_FALLING.md'
@@ -76,6 +81,7 @@ groups:
           severity: warning
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB backup is stale'
           description: 'Last backup was {{ $value | humanizeDuration }} ago'
 
@@ -88,6 +94,7 @@ groups:
           severity: critical
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB connection pool exhausted'
           description: 'Connection pool utilization is {{ $value | humanizePercentage }}'
           runbook: '/monitoring/runbooks/MONGODB_POOL_EXHAUSTED.md'
@@ -101,6 +108,7 @@ groups:
           severity: warning
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB query latency is high'
           description: 'P95 query latency is {{ $value | humanizeDuration }}'
 
@@ -113,6 +121,7 @@ groups:
           severity: critical
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'MongoDB storage error detected'
           description: '{{ $value }} storage errors in the last 5 minutes'
 
@@ -125,5 +134,6 @@ groups:
           severity: warning
           component: database
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/MONGODB_REPLICATION_LAG.md"
           summary: 'High page fault rate on MongoDB'
           description: '{{ $value | humanize }} page faults per second'

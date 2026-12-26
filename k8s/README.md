@@ -1,6 +1,9 @@
 # Kubernetes Deployment — Health Watchers
 
-This directory contains Kubernetes manifests and a Helm chart for deploying Health Watchers to a Kubernetes cluster.
+> **Canonical Deployment Source of Truth:** Application deployments are managed exclusively through the **Helm chart** in [`helm/health-watchers/`](../helm/health-watchers/) (validated via `helm/health-watchers/values.schema.json` and documented in [`docs/HELM_DEPLOYMENT.md`](../docs/HELM_DEPLOYMENT.md)).
+> The raw application manifests in `k8s/` are archived/deprecated for reference only; cluster-wide add-ons (Kyverno policies, cert-manager, External Secrets Operator, and DR runbooks) remain here.
+
+This directory contains cluster add-ons and legacy reference Kubernetes manifests for Health Watchers.
 
 ## Directory Structure
 

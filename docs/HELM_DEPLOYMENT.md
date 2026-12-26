@@ -1,5 +1,7 @@
 # Helm Deployment Guide
 
+> **Single Source of Truth:** The Helm chart in [`helm/health-watchers/`](../helm/health-watchers/) is the canonical deployment method for Health Watchers across staging and production. All values files are validated against `helm/health-watchers/values.schema.json` via `scripts/helm/validate-values.sh` in CI.
+
 This guide provides comprehensive instructions for deploying Health Watchers using Helm.
 
 ## Table of Contents

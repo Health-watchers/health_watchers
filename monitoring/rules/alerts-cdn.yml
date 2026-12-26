@@ -12,6 +12,7 @@ groups:
           team: platform
           dashboard: hw-cdn
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'CDN cache hit ratio {{ $value | humanizePercentage }} (< 95% target)'
           description: >
             Edge offload has dropped. Check cache-key normalisation, TTLs in
@@ -26,6 +27,7 @@ groups:
           team: platform
           dashboard: hw-cdn
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'CDN cache hit ratio critically low ({{ $value | humanizePercentage }})'
           description: 'Origin is taking most traffic — risk of origin overload and cost spike.'
 
@@ -38,6 +40,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'CDN edge 5xx ratio > 2%'
           description: 'Errors returned from the edge. Check origin health and the origin failover group.'
 
@@ -48,6 +51,7 @@ groups:
           severity: warning
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'CDN → origin p95 latency {{ $value }}ms'
           description: 'Cache misses are slow. Origin may be under load or the wrong region is primary.'
 
@@ -58,6 +62,7 @@ groups:
           severity: critical
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'CDN is serving from the SECONDARY (DR) origin'
           description: >
             The primary origin failed health checks and the CDN origin group has
@@ -71,6 +76,7 @@ groups:
           team: platform
           dashboard: hw-cdn
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'Edge TTFB p95 {{ $value }}ms (> 100ms)'
           description: 'Page-load target (50% faster) at risk. Check compression and cache coverage.'
 
@@ -81,6 +87,7 @@ groups:
           severity: warning
           team: security
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'WAF blocked {{ $value }} requests in 5m'
           description: 'Possible DDoS or scanner activity. Review ops/cdn/waf-rules.json triggers and top offending IPs/ASNs.'
 
@@ -91,6 +98,7 @@ groups:
           severity: warning
           team: security
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'Auth-endpoint rate limiting firing frequently'
           description: 'Credential-stuffing indicator. Correlate with HighAuthFailureRate on the API.'
 
@@ -103,6 +111,7 @@ groups:
           team: platform
           dashboard: hw-cost
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'Origin egress 50% above the 7-day average'
           description: 'Cache effectiveness dropped or traffic mix changed — cost impact. Cross-check CDNCacheHitRatioLow.'
 
@@ -113,5 +122,6 @@ groups:
           severity: info
           team: platform
         annotations:
+          runbook_url: "https://github.com/Health-watchers/health_watchers/blob/main/monitoring/runbooks/HIGH_LATENCY.md"
           summary: 'No CDN performance report in 48h'
           description: 'The weekly cdn-performance-report job has not run — dashboards/alerts may be blind.'
