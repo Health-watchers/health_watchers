@@ -18,6 +18,8 @@ export interface IdleState {
   secondsLeft: number;
 }
 
+import { clearConflictStore } from './pwa/conflict-resolution';
+
 export function getIdleState(
   now: number,
   lastActivityAt: number,
@@ -28,4 +30,12 @@ export function getIdleState(
   if (remainingMs <= 0) return { phase: 'expired', secondsLeft: 0 };
   const secondsLeft = Math.ceil(remainingMs / 1000);
   return { phase: remainingMs <= warningMs ? 'warning' : 'active', secondsLeft };
+}
+
+/**
+ * Clears all offline PHI stores (encrypted conflict IndexedDB + legacy keys)
+ * when a user logs out or their session expires due to inactivity.
+ */
+export async function clearOfflinePhiStores(): Promise<void> {
+  await clearConflictStore();
 }

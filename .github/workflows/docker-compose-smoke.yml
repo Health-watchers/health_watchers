@@ -1,0 +1,56 @@
+name: Docker Compose Smoke Check
+
+on:
+  pull_request:
+    paths:
+      - 'docker-compose*.yml'
+      - 'docker/**'
+      - 'apps/*/Dockerfile*'
+      - 'README.md'
+      - '.github/workflows/docker-compose-smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compose-smoke:
+    name: Docker Compose Core Profile Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml syntax
+        run: docker compose --profile core config --quiet
+
+      - name: Start core services
+        run: docker compose --profile core up -d mongodb redis api web
+
+      - name: Wait for API health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3001/health > /dev/null; then
+              echo "API is healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose --profile core logs api
+          exit 1
+
+      - name: Wait for Web health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000 > /dev/null; then
+              echo "Web is healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose --profile core logs web
+          exit 1
+
+      - name: Tear down stack
+        if: always()
+        run: docker compose --profile core down -v
