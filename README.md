@@ -98,7 +98,7 @@ docker compose --profile core up -d
 # Redis: localhost:6379
 ```
 
-> **Lightweight alternative:** If you only want MongoDB, Redis, API, and Web without Stellar Service or Jaeger, you can run `docker compose -f docker-compose.dev.yml up -d`.
+> **Profiles:** Use `docker compose --profile core up -d` for local development. Additional profiles (`observability`, `logging`, `tools`) can be layered with `--profile <name>`.
 
 **Why Redis in Development?**
 
