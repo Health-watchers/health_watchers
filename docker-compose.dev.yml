@@ -39,7 +39,7 @@ services:
       - health-watchers-dev
 
   redis:
-    image: redis:7.2-alpine
+    image: redis:7.4-alpine
     container_name: health-watchers-redis-dev
     restart: unless-stopped
     ports:
