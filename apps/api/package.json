@@ -39,7 +39,7 @@
     "@opentelemetry/exporter-trace-otlp-http": "^0.215.0",
     "@opentelemetry/sdk-node": "^0.215.0",
     "@sentry/node": "^11.8.0",
-    "@sentry/profiling-node": "^11.8.0",
+    "@sentry/profiling-node": "^11.29.0",
     "@simplewebauthn/server": "^13.3.3",
     "@socket.io/redis-adapter": "^8.3.0",
     "@socket.io/redis-emitter": "^5.1.0",
